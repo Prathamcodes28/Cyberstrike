@@ -1,8 +1,9 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   AppRole,
   CollectionLot,
+  ConditionGrade,
   ConfirmedOffer,
+  DeductionReason,
   DemoPersona,
   DeviceCategory,
   DeviceRecord,
@@ -16,69 +17,62 @@ import type {
   VerificationStatus,
 } from '../types/ewaste';
 import { SAMPLE_DEVICE_PHOTOS } from '../utils/deviceGraphics';
+import {
+  acceptLotDualConfirmedOffer,
+  calculateIndicativePrice,
+  seedPriceBenchmarks,
+  submitLotDualConfirmedOffer,
+} from './pricingModule';
+import {
+  persistCertificateSupabase,
+  persistDeviceRecordSupabase,
+  persistLotRecordSupabase,
+} from './supabaseClient';
 
-export const USE_MOCK_DATA = true;
-
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-
-export const supabaseClient: SupabaseClient | null =
-  !USE_MOCK_DATA && supabaseUrl && supabaseAnonKey
-    ? createClient(supabaseUrl, supabaseAnonKey)
-    : null;
+export const MIN_UNITS_PER_LOT = 20;
 
 export const DEMO_PERSONAS: DemoPersona[] = [
   {
-    id: 'generator',
-    role: 'generator',
-    label: 'Generator (Household/IT)',
-    shortLabel: 'Generator',
+    id: 'seller',
+    role: 'seller',
+    label: '1. Seller (Intake & Specs)',
+    shortLabel: 'Seller',
     actorName: 'Aarav Mehta',
     organization: 'BKC FinTech Campus',
     city: 'Mumbai, MH',
     recommendedSection: 'intake',
   },
   {
-    id: 'collector',
-    role: 'collector',
-    label: 'Collector (Aggregator)',
-    shortLabel: 'Collector',
-    actorName: 'Rohan Kulkarni',
-    organization: 'Sahyadri E-Waste Aggregators',
-    city: 'Andheri East, Mumbai',
+    id: 'admin',
+    role: 'admin',
+    label: '2. Admin (Ops, Lots & Audit)',
+    shortLabel: 'Admin',
+    actorName: 'Suresh Iyer',
+    organization: 'EcoTrace Hub & Compliance Desk',
+    city: 'Andheri East Hub, Mumbai',
     recommendedSection: 'lots',
   },
   {
-    id: 'recycler_authorised',
-    role: 'recycler',
-    label: 'Recycler (Authorised — GreenCycle CPCB)',
-    shortLabel: 'Recycler · Authorised',
+    id: 'buyer_authorised',
+    role: 'buyer',
+    label: '3. Buyer (Authorised — GreenCycle)',
+    shortLabel: 'Buyer · Authorised',
     actorName: 'Dr. Kavita Deshmukh',
     organization: 'GreenCycle Recovery Pvt. Ltd.',
     city: 'Taloja MIDC, Navi Mumbai',
     recyclerId: 'rec-greencycle',
-    recommendedSection: 'handover',
+    recommendedSection: 'lots',
   },
   {
-    id: 'recycler_unverified',
-    role: 'recycler',
-    label: 'Recycler (Unverified — Metro Scrap Co.)',
-    shortLabel: 'Recycler · Unverified',
+    id: 'buyer_unverified',
+    role: 'buyer',
+    label: '3. Buyer (Unverified — Metro Scrap)',
+    shortLabel: 'Buyer · Unverified',
     actorName: 'Imran Shaikh',
     organization: 'Metro Scrap Co.',
     city: 'Kurla West, Mumbai',
     recyclerId: 'rec-metro-scrap',
     recommendedSection: 'handover',
-  },
-  {
-    id: 'admin',
-    role: 'admin',
-    label: 'Admin (CPCB Verifier)',
-    shortLabel: 'Admin',
-    actorName: 'Suresh Iyer',
-    organization: 'CPCB / MPCB Compliance Desk',
-    city: 'Mumbai Regional Office',
-    recommendedSection: 'directory',
   },
 ];
 
@@ -90,6 +84,7 @@ const INITIAL_RECYCLERS: RecyclerFacility[] = [
     state: 'Maharashtra',
     address: 'Plot E-42, Taloja MIDC Phase II, Navi Mumbai 410208',
     verification_status: 'AUTHORISED',
+    is_authorised: true,
     license_number: 'CPCB/EW-R/2026/MH-0142',
     issuing_authority: 'CPCB',
     license_valid_until: '2028-09-30',
@@ -104,6 +99,7 @@ const INITIAL_RECYCLERS: RecyclerFacility[] = [
     state: 'Maharashtra',
     address: 'Sector 7, Bhosari MIDC, Pimpri-Chinchwad, Pune 411026',
     verification_status: 'AUTHORISED',
+    is_authorised: true,
     license_number: 'MPCB/RO-PUNE/EW-2025/0419',
     issuing_authority: 'MPCB',
     license_valid_until: '2027-12-31',
@@ -118,6 +114,7 @@ const INITIAL_RECYCLERS: RecyclerFacility[] = [
     state: 'Maharashtra',
     address: 'Unit 14, TTC Industrial Area, Rabale, Thane 400701',
     verification_status: 'PENDING_REVIEW',
+    is_authorised: false,
     license_number: 'MPCB/APP-2026/TH-7712',
     issuing_authority: 'MPCB',
     license_valid_until: '2027-03-15',
@@ -132,6 +129,7 @@ const INITIAL_RECYCLERS: RecyclerFacility[] = [
     state: 'Maharashtra',
     address: 'Gala 9, Bail Bazaar Yard, Kurla West, Mumbai 400070',
     verification_status: 'UNVERIFIED',
+    is_authorised: false,
     license_number: 'NOT-REGISTERED',
     issuing_authority: 'MPCB',
     license_valid_until: 'Unverified',
@@ -214,11 +212,14 @@ const INITIAL_DEVICES: DeviceRecord[] = [
   {
     id: 'dev-1',
     tracking_code: 'EW-2026-8492',
-    name: 'Dell Latitude 5430 Fleet Batch (x4)',
+    name: 'Dell Latitude 5430 Enterprise Laptops',
     brand_model: 'Dell Latitude 5430',
     category: 'IT_TELECOM',
-    estimated_weight_kg: 7.4,
-    actual_weight_kg: 7.2,
+    unit_count: 22,
+    estimated_weight_kg: 40.0,
+    actual_weight_kg: 39.0,
+    specifications:
+      'Intel Core i5 12th Gen, 16GB DDR4 RAM, 512GB NVMe SSD, BIOS unlocked, batteries 80%+ health',
     hazard_flags: ['Li-ion Battery', 'Brominated Flame Retardants'],
     photo_url: SAMPLE_DEVICE_PHOTOS.enterprise_laptop,
     status: 'RECYCLED_CERTIFIED',
@@ -228,15 +229,30 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     lot_code: 'LOT-2026-101',
     created_at: '2026-12-02T09:15:00Z',
     ai_confidence: 0.96,
+    recyclability_score: 88,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_A',
+    indicative_price: 8200,
+    confirmed_price: 7995,
+    company_cost_inr: 1650,
+    buyer_price_inr: 9645,
+    verified_quantity: 39.0,
+    deduction_reason: 'WEIGHT_DISCREPANCY',
+    deduction_proof_url: SAMPLE_DEVICE_PHOTOS.enterprise_laptop,
+    offer_status: 'CONFIRMED_ACCEPTED',
   },
   {
     id: 'dev-2',
     tracking_code: 'EW-2026-8510',
-    name: 'Cisco Catalyst 2960X Rack Switch',
+    name: 'Cisco Catalyst 2960X Rack Switches',
     brand_model: 'Cisco 2960X-48FPS',
     category: 'IT_TELECOM',
-    estimated_weight_kg: 5.8,
-    actual_weight_kg: 5.9,
+    unit_count: 20,
+    estimated_weight_kg: 35.0,
+    actual_weight_kg: 36.0,
+    specifications:
+      '48-Port PoE+ Managed Gigabit Switch, dual PSU bays, intact gold-finger PCBs & chassis',
     hazard_flags: ['Lead Solder PCB'],
     photo_url: SAMPLE_DEVICE_PHOTOS.server_rack,
     status: 'HANDED_OVER_TO_RECYCLER',
@@ -246,14 +262,29 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     lot_code: 'LOT-2026-102',
     created_at: '2026-12-06T11:30:00Z',
     ai_confidence: 0.94,
+    recyclability_score: 91,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_A',
+    indicative_price: 7175,
+    confirmed_price: 7380,
+    company_cost_inr: 1500,
+    buyer_price_inr: 8880,
+    verified_quantity: 36.0,
+    deduction_reason: 'NONE',
+    deduction_proof_url: null,
+    offer_status: 'CONFIRMED_ACCEPTED',
   },
   {
     id: 'dev-3',
     tracking_code: 'EW-2026-8538',
-    name: 'APC Smart-UPS 1500VA Battery Module',
+    name: 'APC Smart-UPS 1500VA Battery Modules',
     brand_model: 'APC SMT1500I',
     category: 'SMALL_EQUIPMENT',
-    estimated_weight_kg: 18.6,
+    unit_count: 12,
+    estimated_weight_kg: 26.4,
+    specifications:
+      '1500VA Smart-UPS units, Li-ion cartridge intact, LCD panel functional, copper transformer core',
     hazard_flags: ['Li-ion Battery', 'Thermal Runaway Risk'],
     photo_url: SAMPLE_DEVICE_PHOTOS.lithium_ups,
     status: 'IN_COLLECTION_LOT',
@@ -263,14 +294,29 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     lot_code: 'LOT-2026-104',
     created_at: '2026-12-10T14:20:00Z',
     ai_confidence: 0.97,
+    recyclability_score: 79,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_B',
+    indicative_price: 2217.6,
+    confirmed_price: null,
+    company_cost_inr: 620,
+    buyer_price_inr: 2837.6,
+    verified_quantity: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   },
   {
     id: 'dev-4',
     tracking_code: 'EW-2026-8541',
-    name: 'HPE ProLiant DL360 Gen10 Blade',
+    name: 'HPE ProLiant DL360 Gen10 Blades',
     brand_model: 'HPE DL360 Gen10',
     category: 'IT_TELECOM',
-    estimated_weight_kg: 14.2,
+    unit_count: 12,
+    estimated_weight_kg: 34.2,
+    specifications:
+      'Dual Xeon Silver 4210, 64GB ECC DDR4, SAS RAID backplane, drives wiped & removed',
     hazard_flags: ['CMOS Lithium Cell', 'Heavy Metal Capacitor'],
     photo_url: SAMPLE_DEVICE_PHOTOS.server_rack,
     status: 'IN_COLLECTION_LOT',
@@ -280,14 +326,29 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     lot_code: 'LOT-2026-104',
     created_at: '2026-12-11T08:45:00Z',
     ai_confidence: 0.95,
+    recyclability_score: 92,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_B',
+    indicative_price: 5254.65,
+    confirmed_price: null,
+    company_cost_inr: 1230,
+    buyer_price_inr: 6484.65,
+    verified_quantity: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   },
   {
     id: 'dev-5',
     tracking_code: 'EW-2026-8564',
-    name: 'ViewSonic 17" CRT Industrial Monitor',
+    name: 'ViewSonic 17" CRT & Office Monitors',
     brand_model: 'ViewSonic E70f',
     category: 'CONSUMER_APPLIANCES',
-    estimated_weight_kg: 15.5,
+    unit_count: 10,
+    estimated_weight_kg: 42.0,
+    specifications:
+      '17-inch CRT displays with VGA cables intact, copper deflection yokes & leaded funnel glass',
     hazard_flags: ['Lead Glass', 'Phosphor Coating'],
     photo_url: SAMPLE_DEVICE_PHOTOS.crt_monitor,
     status: 'PICKUP_REQUESTED',
@@ -295,14 +356,29 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     generator_name: 'Aarav Mehta · BKC FinTech',
     created_at: '2026-12-12T10:10:00Z',
     ai_confidence: 0.93,
+    recyclability_score: 68,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_B',
+    indicative_price: 2457,
+    confirmed_price: null,
+    company_cost_inr: 780,
+    buyer_price_inr: 3237,
+    verified_quantity: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   },
   {
     id: 'dev-6',
     tracking_code: 'EW-2026-8579',
-    name: 'ThinkPad X1 Carbon Gen 9 (x3)',
+    name: 'ThinkPad X1 Carbon Gen 9 Workstation Batch',
     brand_model: 'Lenovo X1 Carbon',
     category: 'IT_TELECOM',
-    estimated_weight_kg: 3.6,
+    unit_count: 12,
+    estimated_weight_kg: 15.6,
+    specifications:
+      'Intel Core i7 11th Gen, 16GB LPDDR4x, 512GB SSD, FHD IPS panels, minor hinge scuffs',
     hazard_flags: ['Li-ion Battery'],
     photo_url: SAMPLE_DEVICE_PHOTOS.enterprise_laptop,
     status: 'PICKUP_REQUESTED',
@@ -310,14 +386,29 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     generator_name: 'Aarav Mehta · BKC FinTech',
     created_at: '2026-12-13T16:05:00Z',
     ai_confidence: 0.98,
+    recyclability_score: 90,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_A',
+    indicative_price: 3198,
+    confirmed_price: null,
+    company_cost_inr: 740,
+    buyer_price_inr: 3938,
+    verified_quantity: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   },
   {
     id: 'dev-7',
     tracking_code: 'EW-2026-8592',
-    name: 'Sysmex Hematology Lab Analyzer',
+    name: 'Sysmex Hematology Lab Analyzers',
     brand_model: 'Sysmex XP-100',
     category: 'MEDICAL_LAB',
+    unit_count: 2,
     estimated_weight_kg: 26.4,
+    specifications:
+      'Benchtop CBC hematology analyzer, bio-decontaminated, intact precision optical sensors & PCB',
     hazard_flags: ['Bio-Decontamination Cleared', 'PCB Heavy Metals'],
     photo_url: SAMPLE_DEVICE_PHOTOS.lab_analyzer,
     status: 'PICKUP_REQUESTED',
@@ -325,14 +416,29 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     generator_name: 'Dr. Meera Nair · Sahyadri Diagnostics',
     created_at: '2026-12-14T07:50:00Z',
     ai_confidence: 0.91,
+    recyclability_score: 84,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_A',
+    indicative_price: 7700,
+    confirmed_price: null,
+    company_cost_inr: 1650,
+    buyer_price_inr: 9350,
+    verified_quantity: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   },
   {
     id: 'dev-8',
     tracking_code: 'EW-2026-8604',
-    name: 'Commercial Split AC Inverter Unit',
+    name: 'Commercial Split AC Inverter Units',
     brand_model: 'Daikin FTKM50',
     category: 'LARGE_EQUIPMENT',
+    unit_count: 4,
     estimated_weight_kg: 38.0,
+    specifications:
+      '1.5T inverter condenser & copper coil units; refrigerant recovery required at hub',
     hazard_flags: ['Refrigerant Recovery Needed', 'Capacitor Oil'],
     photo_url: SAMPLE_DEVICE_PHOTOS.server_rack,
     status: 'REGISTERED',
@@ -340,6 +446,18 @@ const INITIAL_DEVICES: DeviceRecord[] = [
     generator_name: 'Aarav Mehta · BKC FinTech',
     created_at: '2026-12-14T15:30:00Z',
     ai_confidence: 0.89,
+    recyclability_score: 76,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: 'GRADE_B',
+    indicative_price: 1738.5,
+    confirmed_price: null,
+    company_cost_inr: 520,
+    buyer_price_inr: 2258.5,
+    verified_quantity: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   },
 ];
 
@@ -347,43 +465,88 @@ const INITIAL_LOTS: CollectionLot[] = [
   {
     id: 'lot-101',
     lot_code: 'LOT-2026-101',
-    collector_name: 'Sahyadri E-Waste Aggregators',
+    title: 'Dell Latitude 5430 Enterprise Laptop Lot (22 Units)',
+    collector_name: 'EcoTrace Hub & Logistics',
     collector_location: 'Andheri East Hub, Mumbai',
     primary_category: 'IT_TELECOM',
     device_ids: ['dev-1'],
-    total_estimated_weight_kg: 7.4,
-    total_actual_weight_kg: 7.2,
+    total_units: 22,
+    total_estimated_weight_kg: 40.0,
+    total_actual_weight_kg: 39.0,
+    specifications_summary:
+      '22x Dell Latitude 5430 · Core i5 12th Gen, 16GB RAM, 512GB NVMe SSD, tested & BIOS unlocked',
+    images: [SAMPLE_DEVICE_PHOTOS.enterprise_laptop],
     status: 'RECYCLED',
     accepted_offer_id: 'off-101',
     recycler_id: 'rec-greencycle',
     created_at: '2026-12-03T10:00:00Z',
     handover_completed_at: '2026-12-05T14:20:00Z',
+    condition_grade: 'GRADE_A',
+    indicative_price: 8200,
+    confirmed_price: 7995,
+    company_cost_inr: 1650,
+    buyer_lot_price: 9645,
+    verified_quantity: 39.0,
+    verified_grade: 'GRADE_A',
+    deduction_reason: 'WEIGHT_DISCREPANCY',
+    deduction_proof_url: SAMPLE_DEVICE_PHOTOS.enterprise_laptop,
+    offer_status: 'CONFIRMED_ACCEPTED',
   },
   {
     id: 'lot-102',
     lot_code: 'LOT-2026-102',
-    collector_name: 'Sahyadri E-Waste Aggregators',
+    title: 'Cisco Catalyst 2960X Rack Switch Lot (20 Units)',
+    collector_name: 'EcoTrace Hub & Logistics',
     collector_location: 'Hinjewadi Hub, Pune',
     primary_category: 'IT_TELECOM',
     device_ids: ['dev-2'],
-    total_estimated_weight_kg: 5.8,
-    total_actual_weight_kg: 5.9,
+    total_units: 20,
+    total_estimated_weight_kg: 35.0,
+    total_actual_weight_kg: 36.0,
+    specifications_summary:
+      '20x Cisco 2960X-48FPS Managed Gigabit PoE+ Switches · intact gold-finger PCBs & dual PSU',
+    images: [SAMPLE_DEVICE_PHOTOS.server_rack],
     status: 'HANDED_OVER',
     accepted_offer_id: 'off-102',
     recycler_id: 'rec-sahyog-pune',
     created_at: '2026-12-07T09:00:00Z',
     handover_completed_at: '2026-12-09T17:15:00Z',
+    condition_grade: 'GRADE_A',
+    indicative_price: 7175,
+    confirmed_price: 7380,
+    company_cost_inr: 1500,
+    buyer_lot_price: 8880,
+    verified_quantity: 36.0,
+    verified_grade: 'GRADE_A',
+    deduction_reason: 'NONE',
+    deduction_proof_url: null,
+    offer_status: 'CONFIRMED_ACCEPTED',
   },
   {
     id: 'lot-104',
     lot_code: 'LOT-2026-104',
-    collector_name: 'Sahyadri E-Waste Aggregators',
+    title: 'HPE Server Blade & Smart-UPS Bulk Lot (24 Units)',
+    collector_name: 'EcoTrace Hub & Logistics',
     collector_location: 'Andheri East Hub, Mumbai',
     primary_category: 'IT_TELECOM',
     device_ids: ['dev-3', 'dev-4'],
-    total_estimated_weight_kg: 32.8,
+    total_units: 24,
+    total_estimated_weight_kg: 60.6,
+    specifications_summary:
+      '12x HPE ProLiant DL360 Gen10 (Dual Xeon, 64GB ECC) + 12x APC Smart-UPS 1500VA Li-ion packs',
+    images: [SAMPLE_DEVICE_PHOTOS.server_rack, SAMPLE_DEVICE_PHOTOS.lithium_ups],
     status: 'OPEN',
     created_at: '2026-12-12T12:30:00Z',
+    condition_grade: 'GRADE_B',
+    indicative_price: 7472.25,
+    confirmed_price: null,
+    company_cost_inr: 1850,
+    buyer_lot_price: 9322.25,
+    verified_quantity: null,
+    verified_grade: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   },
 ];
 
@@ -396,11 +559,11 @@ const INITIAL_OFFERS: ConfirmedOffer[] = [
     recycler_name: 'GreenCycle Recovery Pvt. Ltd.',
     recycler_license: 'CPCB/EW-R/2026/MH-0142',
     verification_status: 'AUTHORISED',
-    rate_per_kg_inr: 215,
-    total_offer_inr: 1591,
+    rate_per_kg_inr: 247,
+    total_offer_inr: 9645,
     valid_until: '2026-12-10T18:00:00Z',
     status: 'ACCEPTED',
-    notes: 'Includes sealed battery containment & CPCB Form-6 manifest.',
+    notes: 'Includes sealed battery containment, hub logistics margin & CPCB Form-6 manifest.',
     created_at: '2026-12-03T13:00:00Z',
   },
   {
@@ -411,8 +574,8 @@ const INITIAL_OFFERS: ConfirmedOffer[] = [
     recycler_name: 'Sahyog Circular Metals LLP',
     recycler_license: 'MPCB/RO-PUNE/EW-2025/0419',
     verification_status: 'AUTHORISED',
-    rate_per_kg_inr: 220,
-    total_offer_inr: 1276,
+    rate_per_kg_inr: 247,
+    total_offer_inr: 8880,
     valid_until: '2026-12-12T18:00:00Z',
     status: 'ACCEPTED',
     notes: 'Same-day Pune MIDC weighbridge settlement.',
@@ -426,11 +589,11 @@ const INITIAL_OFFERS: ConfirmedOffer[] = [
     recycler_name: 'GreenCycle Recovery Pvt. Ltd.',
     recycler_license: 'CPCB/EW-R/2026/MH-0142',
     verification_status: 'AUTHORISED',
-    rate_per_kg_inr: 185,
-    total_offer_inr: 6068,
+    rate_per_kg_inr: 158,
+    total_offer_inr: 9575,
     valid_until: new Date(Date.now() + 18 * 3600 * 1000).toISOString(),
     status: 'PENDING',
-    notes: 'Binding pickup from Andheri East; Li-ion thermal drums included.',
+    notes: 'Binding bulk purchase offer for 24-unit lot including Li-ion thermal drums.',
     created_at: '2026-12-13T09:40:00Z',
   },
   {
@@ -441,11 +604,11 @@ const INITIAL_OFFERS: ConfirmedOffer[] = [
     recycler_name: 'Sahyog Circular Metals LLP',
     recycler_license: 'MPCB/RO-PUNE/EW-2025/0419',
     verification_status: 'AUTHORISED',
-    rate_per_kg_inr: 178,
-    total_offer_inr: 5838,
+    rate_per_kg_inr: 154,
+    total_offer_inr: 9332,
     valid_until: new Date(Date.now() + 26 * 3600 * 1000).toISOString(),
     status: 'PENDING',
-    notes: 'Linehaul pickup every Tuesday/Friday; net 24h NEFT payout.',
+    notes: 'Bulk lot linehaul pickup every Tuesday/Friday; net 24h NEFT payout.',
     created_at: '2026-12-13T14:10:00Z',
   },
 ];
@@ -457,11 +620,11 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     tracking_code: 'EW-2026-8492',
     status: 'REGISTERED',
     actor_name: 'Aarav Mehta',
-    actor_role: 'generator',
+    actor_role: 'seller',
     timestamp: '2026-12-02T09:15:00Z',
     location: '19.0653° N, 72.8681° E · BKC, Mumbai',
-    weight_kg: 7.4,
-    notes: 'AI Vision scanned Dell Latitude 5430 batch; Li-ion hazard tagged.',
+    weight_kg: 40.0,
+    notes: 'Gemini analyzed specs & photo for 22x Dell Latitude 5430 batch; Li-ion hazard tagged.',
   },
   {
     id: 'evt-2',
@@ -469,23 +632,23 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     tracking_code: 'EW-2026-8492',
     status: 'PICKUP_REQUESTED',
     actor_name: 'Aarav Mehta',
-    actor_role: 'generator',
+    actor_role: 'seller',
     timestamp: '2026-12-02T10:05:00Z',
     location: 'BKC FinTech Campus, Mumbai',
-    weight_kg: 7.4,
-    notes: 'Generator scheduled formal collector pickup.',
+    weight_kg: 40.0,
+    notes: 'Seller scheduled pickup (2–3 business day pickup SLA + 2–3 day hub drop SLA).',
   },
   {
     id: 'evt-3',
     device_id: 'dev-1',
     tracking_code: 'EW-2026-8492',
     status: 'IN_COLLECTION_LOT',
-    actor_name: 'Rohan Kulkarni',
-    actor_role: 'collector',
+    actor_name: 'Suresh Iyer',
+    actor_role: 'admin',
     timestamp: '2026-12-03T10:00:00Z',
     location: 'Andheri East Hub, Mumbai',
-    weight_kg: 7.4,
-    notes: 'Aggregated into Collection Lot LOT-2026-101.',
+    weight_kg: 40.0,
+    notes: 'Admin verified 22 units into Collection Lot LOT-2026-101 (Meets >= 20 unit minimum).',
   },
   {
     id: 'evt-4',
@@ -493,11 +656,11 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     tracking_code: 'EW-2026-8492',
     status: 'HANDED_OVER_TO_RECYCLER',
     actor_name: 'Dr. Kavita Deshmukh',
-    actor_role: 'recycler',
+    actor_role: 'buyer',
     timestamp: '2026-12-05T14:20:00Z',
     location: 'Taloja MIDC Gate 2 · Weighbridge #04',
-    weight_kg: 7.2,
-    notes: 'OTP custody transfer verified; digital Form-6 receipt issued.',
+    weight_kg: 39.0,
+    notes: 'OTP custody transfer verified; priced PDF Form-6 invoice issued.',
   },
   {
     id: 'evt-5',
@@ -505,10 +668,10 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     tracking_code: 'EW-2026-8492',
     status: 'RECYCLED_CERTIFIED',
     actor_name: 'Dr. Kavita Deshmukh',
-    actor_role: 'recycler',
+    actor_role: 'buyer',
     timestamp: '2026-12-07T16:45:00Z',
     location: 'GreenCycle Taloja MIDC Recovery Line',
-    weight_kg: 7.2,
+    weight_kg: 39.0,
     notes: 'Copper, gold PCB & lithium cells formally recovered; EPR credit logged.',
   },
   {
@@ -517,11 +680,11 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     tracking_code: 'EW-2026-8538',
     status: 'REGISTERED',
     actor_name: 'Aarav Mehta',
-    actor_role: 'generator',
+    actor_role: 'seller',
     timestamp: '2026-12-10T14:20:00Z',
     location: '19.0022° N, 72.8300° E · Lower Parel, Mumbai',
-    weight_kg: 18.6,
-    notes: 'UPS Lithium Battery Pack registered via Gemini Vision intake.',
+    weight_kg: 26.4,
+    notes: '12x UPS Lithium Battery Packs registered via Gemini Specs Intake.',
   },
   {
     id: 'evt-7',
@@ -529,35 +692,35 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     tracking_code: 'EW-2026-8538',
     status: 'PICKUP_REQUESTED',
     actor_name: 'Aarav Mehta',
-    actor_role: 'generator',
+    actor_role: 'seller',
     timestamp: '2026-12-10T14:25:00Z',
     location: 'Lower Parel, Mumbai',
-    weight_kg: 18.6,
-    notes: 'Priority hazard pickup flagged for thermal containment.',
+    weight_kg: 26.4,
+    notes: 'Pickup SLA 2–3 business days; Drop SLA 2–3 business days.',
   },
   {
     id: 'evt-8',
     device_id: 'dev-3',
     tracking_code: 'EW-2026-8538',
     status: 'IN_COLLECTION_LOT',
-    actor_name: 'Rohan Kulkarni',
-    actor_role: 'collector',
+    actor_name: 'Suresh Iyer',
+    actor_role: 'admin',
     timestamp: '2026-12-12T12:30:00Z',
     location: 'Andheri East Hub, Mumbai',
-    weight_kg: 18.6,
-    notes: 'Bundled into LOT-2026-104 awaiting confirmed recycler offer acceptance.',
+    weight_kg: 26.4,
+    notes: 'Bundled into 24-unit Bulk Lot LOT-2026-104 for Buyer Marketplace.',
   },
   {
     id: 'evt-9',
     device_id: 'dev-4',
     tracking_code: 'EW-2026-8541',
     status: 'IN_COLLECTION_LOT',
-    actor_name: 'Rohan Kulkarni',
-    actor_role: 'collector',
+    actor_name: 'Suresh Iyer',
+    actor_role: 'admin',
     timestamp: '2026-12-12T12:30:00Z',
     location: 'Andheri East Hub, Mumbai',
-    weight_kg: 14.2,
-    notes: 'Bundled into LOT-2026-104 with thermal battery unit.',
+    weight_kg: 34.2,
+    notes: 'Bundled into 24-unit Bulk Lot LOT-2026-104.',
   },
   {
     id: 'evt-10',
@@ -565,11 +728,11 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     tracking_code: 'EW-2026-8564',
     status: 'PICKUP_REQUESTED',
     actor_name: 'Aarav Mehta',
-    actor_role: 'generator',
+    actor_role: 'seller',
     timestamp: '2026-12-12T10:25:00Z',
     location: 'Powai Tech Park, Mumbai',
-    weight_kg: 15.5,
-    notes: 'Lead-glass CRT monitor awaiting collector lot assignment.',
+    weight_kg: 42.0,
+    notes: '10x CRT monitors queued for 2–3 day hub pickup.',
   },
 ];
 
@@ -578,35 +741,47 @@ const INITIAL_CERTIFICATES: HandoverCertificate[] = [
     certificate_id: 'CERT-MH-2026-0101',
     lot_code: 'LOT-2026-101',
     issued_at: '2026-12-05T14:20:00Z',
-    collector_name: 'Sahyadri E-Waste Aggregators',
+    collector_name: 'EcoTrace Hub & Logistics',
     collector_location: 'Andheri East Hub, Mumbai',
     recycler_name: 'GreenCycle Recovery Pvt. Ltd.',
     recycler_license: 'CPCB/EW-R/2026/MH-0142',
     issuing_authority: 'CPCB',
-    estimated_weight_kg: 7.4,
-    actual_weight_kg: 7.2,
-    variance_kg: -0.2,
-    variance_pct: -2.7,
+    estimated_weight_kg: 40.0,
+    actual_weight_kg: 39.0,
+    variance_kg: -1.0,
+    variance_pct: -2.5,
     devices_count: 1,
+    total_units: 22,
     tracking_codes: ['EW-2026-8492'],
     otp_verified: true,
+    indicative_price_inr: 8200,
+    confirmed_price_inr: 7995,
+    company_cost_inr: 1650,
+    buyer_invoice_inr: 9645,
+    deduction_reason: 'WEIGHT_DISCREPANCY',
   },
   {
     certificate_id: 'CERT-MH-2026-0102',
     lot_code: 'LOT-2026-102',
     issued_at: '2026-12-09T17:15:00Z',
-    collector_name: 'Sahyadri E-Waste Aggregators',
+    collector_name: 'EcoTrace Hub & Logistics',
     collector_location: 'Hinjewadi Hub, Pune',
     recycler_name: 'Sahyog Circular Metals LLP',
     recycler_license: 'MPCB/RO-PUNE/EW-2025/0419',
     issuing_authority: 'MPCB',
-    estimated_weight_kg: 5.8,
-    actual_weight_kg: 5.9,
-    variance_kg: 0.1,
-    variance_pct: 1.7,
+    estimated_weight_kg: 35.0,
+    actual_weight_kg: 36.0,
+    variance_kg: 1.0,
+    variance_pct: 2.9,
     devices_count: 1,
+    total_units: 20,
     tracking_codes: ['EW-2026-8510'],
     otp_verified: true,
+    indicative_price_inr: 7175,
+    confirmed_price_inr: 7380,
+    company_cost_inr: 1500,
+    buyer_invoice_inr: 8880,
+    deduction_reason: 'NONE',
   },
 ];
 
@@ -616,6 +791,7 @@ export function createInitialPlatformState(): EwastePlatformState {
     lifecycleEvents: structuredClone(INITIAL_EVENTS),
     lots: structuredClone(INITIAL_LOTS),
     benchmarks: structuredClone(INITIAL_BENCHMARKS),
+    priceBenchmarks: seedPriceBenchmarks(),
     offers: structuredClone(INITIAL_OFFERS),
     recyclers: structuredClone(INITIAL_RECYCLERS),
     certificates: structuredClone(INITIAL_CERTIFICATES),
@@ -628,82 +804,56 @@ function delay(ms: number): Promise<void> {
 
 export async function analyzeDevicePhoto(
   photoUrl: string,
-  hint?: 'enterprise_laptop' | 'lithium_ups' | 'crt_monitor' | string
+  options?: {
+    hint?: string;
+    category?: DeviceCategory;
+    weight_kg?: number;
+    unit_count?: number;
+    specifications?: string;
+    condition_grade?: ConditionGrade;
+  }
 ): Promise<PhotoAnalysisResult> {
-  if (!USE_MOCK_DATA && supabaseClient) {
-    const { data, error } = await supabaseClient.functions.invoke('analyze-device-photo', {
-      body: { photoUrl },
-    });
-    if (error) throw new Error(error.message);
-    return data as PhotoAnalysisResult;
-  }
+  const response = await fetch('/api/gemini/analyze', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      photo_url: photoUrl,
+      category: options?.category,
+      weight_kg: options?.weight_kg,
+      unit_count: options?.unit_count,
+      specifications: options?.specifications || options?.hint || '',
+      condition_grade: options?.condition_grade,
+    }),
+  });
 
-  await delay(1150);
-
-  const lower = `${hint ?? ''} ${photoUrl}`.toLowerCase();
-
-  if (lower.includes('lithium') || lower.includes('ups') || lower.includes('battery')) {
-    return {
-      suggested_category: 'SMALL_EQUIPMENT',
-      estimated_weight_kg: 18.4,
-      hazard_flags: ['Li-ion Battery', 'Thermal Runaway Risk', 'Electrolyte Seal'],
-      confidence: 0.96,
-      detected_label: 'Uninterruptible Power Supply (Lithium Battery Pack)',
-      suggested_brand_model: 'APC Smart-UPS 1500VA',
-    };
-  }
-
-  if (lower.includes('crt') || lower.includes('monitor') || lower.includes('cathode')) {
-    return {
-      suggested_category: 'CONSUMER_APPLIANCES',
-      estimated_weight_kg: 15.8,
-      hazard_flags: ['Lead Glass', 'Barium Oxide Funnel', 'Phosphor Coating'],
-      confidence: 0.94,
-      detected_label: 'Cathode Ray Tube (CRT) Display Terminal',
-      suggested_brand_model: 'ViewSonic E70f 17" CRT',
-    };
-  }
-
-  if (lower.includes('laptop') || lower.includes('enterprise') || lower.includes('latitude')) {
-    return {
-      suggested_category: 'IT_TELECOM',
-      estimated_weight_kg: 2.1,
-      hazard_flags: ['Li-ion Battery', 'Lead-Free Solder PCB'],
-      confidence: 0.97,
-      detected_label: 'Enterprise Notebook Computer (Aluminum Chassis)',
-      suggested_brand_model: 'Dell Latitude 5430',
-    };
-  }
-
-  if (lower.includes('medical') || lower.includes('lab') || lower.includes('analyzer')) {
-    return {
-      suggested_category: 'MEDICAL_LAB',
-      estimated_weight_kg: 22.5,
-      hazard_flags: ['Bio-Decontamination Required', 'Heavy Metal Sensor'],
-      confidence: 0.91,
-      detected_label: 'Clinical Diagnostic Benchtop Instrument',
-      suggested_brand_model: 'Sysmex Bench Analyzer',
-    };
-  }
-
-  if (lower.includes('lamp') || lower.includes('light') || lower.includes('cfl')) {
-    return {
-      suggested_category: 'LIGHTING',
-      estimated_weight_kg: 1.4,
-      hazard_flags: ['Mercury Vapor', 'Fragile Borosilicate Tube'],
-      confidence: 0.92,
-      detected_label: 'Industrial Fluorescent / LED Luminaire Assembly',
-      suggested_brand_model: 'Philips T8 Industrial Array',
-    };
+  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new Error(
+      typeof payload.error === 'string'
+        ? payload.error
+        : `Gemini analysis failed (HTTP ${response.status}).`
+    );
   }
 
   return {
-    suggested_category: 'IT_TELECOM',
-    estimated_weight_kg: 4.2,
-    hazard_flags: ['Li-ion Battery', 'Printed Circuit Board'],
-    confidence: 0.93,
-    detected_label: 'Electronic Hardware Assembly (AI Vision Scan)',
-    suggested_brand_model: 'Scanned IT Asset',
+    suggested_category: payload.suggested_category as DeviceCategory,
+    estimated_weight_kg: Number(payload.estimated_weight_kg) || options?.weight_kg || 2.1,
+    condition_grade: payload.condition_grade as ConditionGrade | undefined,
+    recyclability_score: Number(payload.recyclability_score) || 85,
+    hazard_flags: Array.isArray(payload.hazard_flags)
+      ? (payload.hazard_flags as string[])
+      : ['Li-ion Battery'],
+    confidence: Number(payload.confidence) || 0.92,
+    detected_label: String(payload.detected_label || 'Analyzed Electronic Device'),
+    suggested_brand_model: String(payload.suggested_brand_model || 'Verified Specs'),
+    estimated_company_cost_inr: Number(payload.estimated_company_cost_inr) || 0,
+    indicative_price: Number(payload.indicative_price) || 0,
+    buyer_estimated_price_inr: Number(payload.buyer_estimated_price_inr) || 0,
+    benchmark_rate: Number(payload.benchmark_rate) || 0,
+    multiplier: Number(payload.multiplier) || 1,
+    analysis_summary:
+      typeof payload.analysis_summary === 'string' ? payload.analysis_summary : undefined,
+    model_used: typeof payload.model_used === 'string' ? payload.model_used : undefined,
   };
 }
 
@@ -713,18 +863,40 @@ export async function registerDevice(
     name: string;
     brand_model: string;
     category: DeviceCategory;
+    unit_count: number;
     estimated_weight_kg: number;
+    specifications: string;
     hazard_flags: string[];
     photo_url: string;
     location: string;
     ai_confidence?: number;
+    recyclability_score?: number;
+    gemini_summary?: string;
+    condition_grade?: ConditionGrade;
+    indicative_price?: number;
+    company_cost_inr?: number;
   },
   actor: { name: string; role: AppRole }
 ): Promise<{ nextState: EwastePlatformState; device: DeviceRecord }> {
-  await delay(250);
+  await delay(220);
   const seq = 8610 + state.devices.length;
   const trackingCode = `EW-2026-${seq}`;
   const now = new Date().toISOString();
+  const units = Math.max(1, Math.round(input.unit_count || 1));
+  const grade: ConditionGrade = input.condition_grade ?? 'GRADE_A';
+  const calculated = calculateIndicativePrice(state.priceBenchmarks, {
+    category: input.category,
+    quantity:
+      calculatedQtyForCategory(input.category, input.estimated_weight_kg, units),
+    condition_grade: grade,
+  });
+  const lockedIndicativePrice =
+    input.indicative_price !== undefined ? input.indicative_price : calculated.indicative_price;
+  const companyCost =
+    input.company_cost_inr && input.company_cost_inr > 0
+      ? Math.round(input.company_cost_inr)
+      : Math.max(180, Math.round(lockedIndicativePrice * 0.24 + units * 25));
+  const buyerPrice = Number((lockedIndicativePrice + companyCost).toFixed(2));
 
   const newDevice: DeviceRecord = {
     id: `dev-${Date.now()}`,
@@ -732,7 +904,9 @@ export async function registerDevice(
     name: input.name,
     brand_model: input.brand_model,
     category: input.category,
+    unit_count: units,
     estimated_weight_kg: Number(input.estimated_weight_kg.toFixed(1)),
+    specifications: input.specifications.trim() || `${input.brand_model} · Standard hardware specs`,
     hazard_flags: input.hazard_flags,
     photo_url: input.photo_url,
     status: 'REGISTERED',
@@ -740,6 +914,19 @@ export async function registerDevice(
     generator_name: actor.name,
     created_at: now,
     ai_confidence: input.ai_confidence,
+    recyclability_score: input.recyclability_score,
+    gemini_summary: input.gemini_summary,
+    pickup_sla: '2–3 Business Days',
+    drop_sla: '2–3 Business Days',
+    condition_grade: grade,
+    indicative_price: lockedIndicativePrice,
+    confirmed_price: null,
+    company_cost_inr: companyCost,
+    buyer_price_inr: buyerPrice,
+    verified_quantity: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   };
 
   const newEvent: LifecycleEvent = {
@@ -752,8 +939,10 @@ export async function registerDevice(
     timestamp: now,
     location: input.location,
     weight_kg: newDevice.estimated_weight_kg,
-    notes: `Device passport created via EcoTrace AI Intake (${Math.round((input.ai_confidence ?? 0.9) * 100)}% scan confidence).`,
+    notes: `Seller registered ${units} unit(s) with specs & photo. Locked indicative estimate: ₹${lockedIndicativePrice.toFixed(0)} (${grade}). Pickup SLA: 2–3 business days.`,
   };
+
+  void persistDeviceRecordSupabase(newDevice);
 
   return {
     device: newDevice,
@@ -763,6 +952,14 @@ export async function registerDevice(
       lifecycleEvents: [newEvent, ...state.lifecycleEvents],
     },
   };
+}
+
+function calculatedQtyForCategory(
+  category: DeviceCategory,
+  weightKg: number,
+  units: number
+): number {
+  return category === 'MEDICAL_LAB' ? Math.max(1, units) : weightKg;
 }
 
 export async function requestPickup(
@@ -791,8 +988,11 @@ export async function requestPickup(
     timestamp: now,
     location: target.location,
     weight_kg: target.estimated_weight_kg,
-    notes: 'Pickup requested for formal collector aggregation.',
+    notes: 'Pickup scheduled (2–3 business day pickup + 2–3 business day hub drop SLA).',
   };
+
+  const updatedDevice = nextDevices.find((d) => d.id === deviceId);
+  if (updatedDevice) void persistDeviceRecordSupabase(updatedDevice);
 
   return {
     ...state,
@@ -804,18 +1004,26 @@ export async function requestPickup(
 export async function createCollectionLot(
   state: EwastePlatformState,
   deviceIds: string[],
-  actor: { name: string; organization: string; city: string }
+  actor: { name: string; organization: string; city: string },
+  customTitle?: string
 ): Promise<{ nextState: EwastePlatformState; lot: CollectionLot }> {
   await delay(240);
   if (deviceIds.length === 0) {
-    throw new Error('Select at least one pickup-requested device to create a lot.');
+    throw new Error('Select pickup-requested items totaling at least 20 units to create a Buyer lot.');
   }
 
   const selected = state.devices.filter(
     (d) => deviceIds.includes(d.id) && d.status === 'PICKUP_REQUESTED'
   );
   if (selected.length === 0) {
-    throw new Error('Selected devices are no longer eligible for collection lot creation.');
+    throw new Error('Selected items are no longer eligible for collection lot creation.');
+  }
+
+  const totalUnits = selected.reduce((sum, d) => sum + (d.unit_count || 1), 0);
+  if (totalUnits < MIN_UNITS_PER_LOT) {
+    throw new Error(
+      `Minimum ${MIN_UNITS_PER_LOT} units required per lot for Buyer marketplace listing (selected ${totalUnits} units). Add more items or increase unit batch.`
+    );
   }
 
   const lotSeq = 105 + state.lots.length;
@@ -825,17 +1033,65 @@ export async function createCollectionLot(
   const totalWeight = Number(
     selected.reduce((sum, d) => sum + d.estimated_weight_kg, 0).toFixed(1)
   );
+  const lotGrade: ConditionGrade = selected[0].condition_grade ?? 'GRADE_A';
+  const lockedIndicativeTotal = Number(
+    selected
+      .reduce((sum, d) => {
+        if (d.indicative_price !== undefined) return sum + d.indicative_price;
+        return (
+          sum +
+          calculateIndicativePrice(state.priceBenchmarks, {
+            category: d.category,
+            quantity: calculatedQtyForCategory(d.category, d.estimated_weight_kg, d.unit_count || 1),
+            condition_grade: d.condition_grade ?? 'GRADE_A',
+          }).indicative_price
+        );
+      }, 0)
+      .toFixed(2)
+  );
+  const companyCost = Number(
+    selected
+      .reduce(
+        (sum, d) =>
+          sum +
+          (d.company_cost_inr ?? Math.round((d.indicative_price ?? 0) * 0.24 + 180)),
+        0
+      )
+      .toFixed(2)
+  );
+  const buyerLotPrice = Number((lockedIndicativeTotal + companyCost).toFixed(2));
+  const specsSummary = selected
+    .map((d) => `${d.unit_count}x ${d.brand_model}: ${d.specifications}`)
+    .join(' | ');
+  const images = Array.from(new Set(selected.map((d) => d.photo_url)));
+  const title =
+    customTitle?.trim() ||
+    `${selected[0].brand_model} & Mixed Hardware Lot (${totalUnits} Units)`;
 
   const newLot: CollectionLot = {
     id: lotId,
     lot_code: lotCode,
+    title,
     collector_name: actor.organization,
     collector_location: actor.city,
     primary_category: selected[0].category,
     device_ids: selected.map((d) => d.id),
+    total_units: totalUnits,
     total_estimated_weight_kg: totalWeight,
+    specifications_summary: specsSummary,
+    images,
     status: 'OPEN',
     created_at: now,
+    condition_grade: lotGrade,
+    indicative_price: lockedIndicativeTotal,
+    confirmed_price: null,
+    company_cost_inr: companyCost,
+    buyer_lot_price: buyerLotPrice,
+    verified_quantity: null,
+    verified_grade: null,
+    deduction_reason: null,
+    deduction_proof_url: null,
+    offer_status: 'INDICATIVE_ONLY',
   };
 
   const nextDevices = state.devices.map((d) =>
@@ -855,12 +1111,14 @@ export async function createCollectionLot(
     tracking_code: d.tracking_code,
     status: 'IN_COLLECTION_LOT',
     actor_name: actor.name,
-    actor_role: 'collector',
+    actor_role: 'admin',
     timestamp: now,
     location: actor.city,
     weight_kg: d.estimated_weight_kg,
-    notes: `Consolidated into Collection Lot ${lotCode} (${totalWeight.toFixed(1)} kg total).`,
+    notes: `Admin aggregated ${d.unit_count} unit(s) into Bulk Lot ${lotCode} (${totalUnits} units total, ${totalWeight.toFixed(1)} kg).`,
   }));
+
+  void persistLotRecordSupabase(newLot);
 
   return {
     lot: newLot,
@@ -881,9 +1139,9 @@ export async function submitConfirmedOffer(
 ): Promise<{ nextState: EwastePlatformState; offer: ConfirmedOffer }> {
   await delay(220);
 
-  if (recyclerFacility.verification_status !== 'AUTHORISED') {
+  if (recyclerFacility.verification_status !== 'AUTHORISED' || !recyclerFacility.is_authorised) {
     throw new Error(
-      `Compliance Lock: ${recyclerFacility.name} has status ${recyclerFacility.verification_status}. Only CPCB/SPCB AUTHORISED recyclers may submit binding offers.`
+      `Compliance Lock: ${recyclerFacility.name} has status ${recyclerFacility.verification_status}. Only CPCB/SPCB AUTHORISED buyers may submit binding lot offers.`
     );
   }
 
@@ -900,7 +1158,10 @@ export async function submitConfirmedOffer(
 
   const now = new Date();
   const validUntil = new Date(now.getTime() + offerData.valid_hours * 3600 * 1000).toISOString();
-  const totalOfferInr = Math.round(rate * lot.total_estimated_weight_kg);
+  const totalOfferInr = Math.max(
+    Math.round(rate * lot.total_estimated_weight_kg),
+    Math.round(lot.buyer_lot_price)
+  );
 
   const newOffer: ConfirmedOffer = {
     id: `off-${Date.now()}`,
@@ -914,7 +1175,7 @@ export async function submitConfirmedOffer(
     total_offer_inr: totalOfferInr,
     valid_until: validUntil,
     status: 'PENDING',
-    notes: offerData.notes || 'Binding pickup & CPCB Form-6 manifest settlement.',
+    notes: offerData.notes || 'Binding bulk lot purchase & CPCB Form-6 manifest settlement.',
     created_at: now.toISOString(),
   };
 
@@ -937,8 +1198,8 @@ export async function acceptConfirmedOffer(
   if (!offer) throw new Error('Confirmed offer not found.');
 
   const recycler = state.recyclers.find((r) => r.id === offer.recycler_id);
-  if (!recycler || recycler.verification_status !== 'AUTHORISED') {
-    throw new Error('Cannot accept offer from an unverified or revoked recycler facility.');
+  if (!recycler || recycler.verification_status !== 'AUTHORISED' || !recycler.is_authorised) {
+    throw new Error('Cannot accept offer from an unverified or revoked buyer facility.');
   }
 
   const lot = state.lots.find((l) => l.id === offer.lot_id);
@@ -959,6 +1220,7 @@ export async function acceptConfirmedOffer(
           status: 'OFFER_ACCEPTED' as const,
           accepted_offer_id: offer.id,
           recycler_id: offer.recycler_id,
+          buyer_lot_price: Math.max(l.buyer_lot_price, offer.total_offer_inr),
         }
       : l
   );
@@ -975,12 +1237,15 @@ export async function acceptConfirmedOffer(
       tracking_code: d.tracking_code,
       status: 'PICKED_UP',
       actor_name: actor.name,
-      actor_role: 'collector',
+      actor_role: 'admin',
       timestamp: now,
       location: actor.city,
       weight_kg: d.estimated_weight_kg,
-      notes: `Binding offer accepted from ${offer.recycler_name} (${offer.recycler_license}) at ₹${offer.rate_per_kg_inr}/kg.`,
+      notes: `Binding lot order accepted for ${offer.recycler_name} (${offer.recycler_license}) at ₹${offer.total_offer_inr.toLocaleString('en-IN')}.`,
     }));
+
+  const updatedLot = nextLots.find((l) => l.id === offer.lot_id);
+  if (updatedLot) void persistLotRecordSupabase(updatedLot);
 
   return {
     ...state,
@@ -999,7 +1264,7 @@ export async function initiateHandover(
   const lot = state.lots.find((l) => l.id === lotId);
   if (!lot) throw new Error('Collection lot not found.');
   if (lot.status !== 'OFFER_ACCEPTED' && lot.status !== 'HANDOVER_PENDING') {
-    throw new Error('Accept an authorised recycler binding offer before initiating handover.');
+    throw new Error('Accept an authorised buyer offer before initiating handover.');
   }
 
   const otp = String(Math.floor(1000 + Math.random() * 9000));
@@ -1036,7 +1301,7 @@ export async function confirmHandover(
 ): Promise<{ nextState: EwastePlatformState; certificate: HandoverCertificate }> {
   await delay(260);
 
-  if (recyclerFacility.verification_status !== 'AUTHORISED') {
+  if (recyclerFacility.verification_status !== 'AUTHORISED' || !recyclerFacility.is_authorised) {
     throw new Error(
       `Facility Unverified: ${recyclerFacility.name} cannot confirm custody handover until CPCB/SPCB authorization is approved.`
     );
@@ -1045,19 +1310,19 @@ export async function confirmHandover(
   const lot = state.lots.find((l) => l.id === lotId);
   if (!lot) throw new Error('Collection lot not found.');
   if (lot.status !== 'HANDOVER_PENDING' || !lot.handover_otp) {
-    throw new Error('Collector must initiate handover and generate an active OTP first.');
+    throw new Error('Admin/Hub must initiate handover and generate an active OTP first.');
   }
   if (lot.recycler_id && lot.recycler_id !== recyclerFacility.id) {
     const assigned = state.recyclers.find((r) => r.id === lot.recycler_id);
     throw new Error(
-      `This lot is assigned to ${assigned?.name ?? 'another authorised recycler'} via accepted binding offer.`
+      `This lot is assigned to ${assigned?.name ?? 'another authorised buyer'} via accepted binding offer.`
     );
   }
   if (lot.otp_expires_at && new Date(lot.otp_expires_at).getTime() < Date.now()) {
-    throw new Error('Handover OTP has expired. Ask the collector to regenerate a fresh 4-digit OTP.');
+    throw new Error('Handover OTP has expired. Regenerate a fresh 4-digit OTP.');
   }
   if (otp.replace(/\s+/g, '') !== lot.handover_otp) {
-    throw new Error('Invalid 4-digit Handover OTP. Verify the code with the collector.');
+    throw new Error('Invalid 4-digit Handover OTP. Verify the code with the dispatch hub.');
   }
   if (!Number.isFinite(actualWeightKg) || actualWeightKg <= 0) {
     throw new Error('Enter a valid weighed mass in kg.');
@@ -1071,6 +1336,15 @@ export async function confirmHandover(
   const variancePct = Number(((varianceKg / estTotal) * 100).toFixed(1));
 
   const scaleFactor = estTotal > 0 ? actualTotal / estTotal : 1;
+
+  const confirmedPayout =
+    lot.confirmed_price ??
+    calculateIndicativePrice(state.priceBenchmarks, {
+      category: lot.primary_category,
+      quantity: actualTotal,
+      condition_grade: lot.verified_grade ?? lot.condition_grade ?? 'GRADE_A',
+    }).indicative_price;
+  const buyerInvoice = Number((confirmedPayout + lot.company_cost_inr).toFixed(2));
 
   const nextDevices = state.devices.map((d) =>
     lot.device_ids.includes(d.id)
@@ -1088,6 +1362,8 @@ export async function confirmHandover(
           ...l,
           status: 'HANDED_OVER' as const,
           total_actual_weight_kg: actualTotal,
+          confirmed_price: l.confirmed_price ?? confirmedPayout,
+          buyer_lot_price: buyerInvoice,
           handover_completed_at: now,
           handover_otp: undefined,
           otp_expires_at: undefined,
@@ -1109,8 +1385,14 @@ export async function confirmHandover(
     variance_kg: varianceKg,
     variance_pct: variancePct,
     devices_count: lotDevices.length,
+    total_units: lot.total_units,
     tracking_codes: lotDevices.map((d) => d.tracking_code),
     otp_verified: true,
+    indicative_price_inr: lot.indicative_price,
+    confirmed_price_inr: lot.confirmed_price ?? confirmedPayout,
+    company_cost_inr: lot.company_cost_inr,
+    buyer_invoice_inr: buyerInvoice,
+    deduction_reason: lot.deduction_reason,
   };
 
   const newEvents: LifecycleEvent[] = lotDevices.map((d, idx) => ({
@@ -1119,12 +1401,14 @@ export async function confirmHandover(
     tracking_code: d.tracking_code,
     status: 'HANDED_OVER_TO_RECYCLER',
     actor_name: actorName,
-    actor_role: 'recycler',
+    actor_role: 'buyer',
     timestamp: now,
     location: `${recyclerFacility.city} Weighbridge · ${recyclerFacility.license_number}`,
     weight_kg: Number((d.estimated_weight_kg * scaleFactor).toFixed(1)),
-    notes: `OTP custody verified. Lot ${lot.lot_code} weighed at ${actualTotal.toFixed(1)} kg (Cert ${certificate.certificate_id}).`,
+    notes: `OTP custody verified. Lot ${lot.lot_code} weighed at ${actualTotal.toFixed(1)} kg. Dispatch Invoice ${certificate.certificate_id} issued for INR ${buyerInvoice.toLocaleString('en-IN')}.`,
   }));
+
+  void persistCertificateSupabase(certificate);
 
   return {
     certificate,
@@ -1145,7 +1429,7 @@ export async function markLotRecycled(
   actorName: string
 ): Promise<EwastePlatformState> {
   await delay(200);
-  if (recyclerFacility.verification_status !== 'AUTHORISED') {
+  if (recyclerFacility.verification_status !== 'AUTHORISED' || !recyclerFacility.is_authorised) {
     throw new Error('Only AUTHORISED facilities can certify formal material recovery.');
   }
   const lot = state.lots.find((l) => l.id === lotId);
@@ -1169,7 +1453,7 @@ export async function markLotRecycled(
       tracking_code: d.tracking_code,
       status: 'RECYCLED_CERTIFIED',
       actor_name: actorName,
-      actor_role: 'recycler',
+      actor_role: 'buyer',
       timestamp: now,
       location: recyclerFacility.address,
       weight_kg: d.actual_weight_kg ?? d.estimated_weight_kg,
@@ -1193,7 +1477,7 @@ export async function updateRecyclerVerification(
   await delay(180);
 
   const target = state.recyclers.find((r) => r.id === recyclerId);
-  if (!target) throw new Error('Recycler facility not found.');
+  if (!target) throw new Error('Buyer facility not found.');
 
   const nextLicense =
     status === 'AUTHORISED' && target.license_number === 'NOT-REGISTERED'
@@ -1210,6 +1494,7 @@ export async function updateRecyclerVerification(
       ? {
           ...r,
           verification_status: status,
+          is_authorised: status === 'AUTHORISED',
           license_number: nextLicense,
           license_valid_until: nextValidUntil,
         }
@@ -1220,17 +1505,75 @@ export async function updateRecyclerVerification(
     o.recycler_id === recyclerId ? { ...o, verification_status: status } : o
   );
 
-  const auditNote =
-    status === 'AUTHORISED'
-      ? `Admin ${adminActorName} approved CPCB/SPCB authorization for ${target.name} (${nextLicense}).`
-      : `Admin ${adminActorName} changed verification status for ${target.name} to ${status}.`;
-
-  // Log audit visibility if desired, without mutating unrelated device rows
-  void auditNote;
+  void adminActorName;
 
   return {
     ...state,
     recyclers: nextRecyclers,
     offers: nextOffers,
+  };
+}
+
+export async function submitDualOfferForLot(
+  state: EwastePlatformState,
+  lotId: string,
+  payload: {
+    verified_quantity: number;
+    verified_grade: ConditionGrade;
+    deduction_reason: DeductionReason | null;
+    deduction_proof_url: string | null;
+  },
+  recyclerFacility: RecyclerFacility | null
+): Promise<{ nextState: EwastePlatformState; lot: CollectionLot }> {
+  await delay(180);
+  const targetLot = state.lots.find((l) => l.id === lotId);
+  if (!targetLot) {
+    throw new Error('Collection lot not found.');
+  }
+
+  const updatedCore = submitLotDualConfirmedOffer(
+    targetLot,
+    state.priceBenchmarks,
+    recyclerFacility,
+    payload
+  );
+
+  const updatedLot: CollectionLot = {
+    ...updatedCore,
+    buyer_lot_price: Number(
+      ((updatedCore.confirmed_price ?? 0) + targetLot.company_cost_inr).toFixed(2)
+    ),
+  };
+
+  void persistLotRecordSupabase(updatedLot);
+
+  return {
+    lot: updatedLot,
+    nextState: {
+      ...state,
+      lots: state.lots.map((l) => (l.id === lotId ? updatedLot : l)),
+    },
+  };
+}
+
+export async function acceptDualOfferForLot(
+  state: EwastePlatformState,
+  lotId: string
+): Promise<{ nextState: EwastePlatformState; lot: CollectionLot }> {
+  await delay(180);
+  const targetLot = state.lots.find((l) => l.id === lotId);
+  if (!targetLot) {
+    throw new Error('Collection lot not found.');
+  }
+
+  const updatedLot = acceptLotDualConfirmedOffer(targetLot);
+  void persistLotRecordSupabase(updatedLot);
+
+  return {
+    lot: updatedLot,
+    nextState: {
+      ...state,
+      lots: state.lots.map((l) => (l.id === lotId ? updatedLot : l)),
+    },
   };
 }

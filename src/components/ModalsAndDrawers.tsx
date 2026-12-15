@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   CheckCircle2,
   Download,
-  Lock,
   MapPin,
   Printer,
   Scale,
@@ -12,12 +11,12 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type {
-  AppRole,
   DeviceRecord,
   HandoverCertificate,
   LifecycleEvent,
 } from '../types/ewaste';
-import { CATEGORY_LABELS, formatTimestamp } from '../utils/deviceGraphics';
+import { CATEGORY_LABELS, formatINR, formatTimestamp } from '../utils/deviceGraphics';
+import { downloadHandoverCertificatePdf } from '../utils/pdfCertificate';
 import { DeviceLifecycleStepper, DeviceStatusBadge } from './StatusIndicators';
 
 export interface ToastMessage {
@@ -142,12 +141,18 @@ export function AuditTrailDrawer({
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <DeviceStatusBadge status={device.status} />
               <div className="text-xs text-slate-600 font-mono tabular-nums">
-                Est: {device.estimated_weight_kg.toFixed(1)} kg
+                {device.unit_count} unit(s) · Est {device.estimated_weight_kg.toFixed(1)} kg
                 {device.actual_weight_kg !== undefined &&
-                  ` · Actual: ${device.actual_weight_kg.toFixed(1)} kg`}
+                  ` · Actual ${device.actual_weight_kg.toFixed(1)} kg`}
               </div>
             </div>
             <DeviceLifecycleStepper status={device.status} />
+            {device.specifications && (
+              <div className="text-xs text-slate-700 bg-white border border-slate-200 rounded p-2.5">
+                <span className="font-semibold text-slate-900">Specifications: </span>
+                {device.specifications}
+              </div>
+            )}
           </div>
 
           <div>
@@ -215,48 +220,23 @@ export function HandoverCertificateModal({
   if (!certificate) return null;
 
   const handleDownload = () => {
-    const content = [
-      'ECOTRACE DIGITAL E-WASTE HANDOVER CERTIFICATE (CPCB FORM-6 MANIFEST)',
-      '======================================================================',
-      `Certificate ID     : ${certificate.certificate_id}`,
-      `Collection Lot     : ${certificate.lot_code}`,
-      `Issued Timestamp   : ${formatTimestamp(certificate.issued_at)}`,
-      `OTP Custody Check  : ${certificate.otp_verified ? 'VERIFIED (4-Digit OTP)' : 'PENDING'}`,
-      '',
-      `Collector Facility : ${certificate.collector_name} (${certificate.collector_location})`,
-      `Authorised Recycler: ${certificate.recycler_name}`,
-      `Authorization No.  : ${certificate.recycler_license} (${certificate.issuing_authority})`,
-      '',
-      `Estimated Mass     : ${certificate.estimated_weight_kg.toFixed(1)} kg`,
-      `Actual Weighed Mass: ${certificate.actual_weight_kg.toFixed(1)} kg`,
-      `Weight Variance    : ${certificate.variance_kg >= 0 ? '+' : ''}${certificate.variance_kg.toFixed(1)} kg (${certificate.variance_pct >= 0 ? '+' : ''}${certificate.variance_pct.toFixed(1)}%)`,
-      '',
-      `Devices Included (${certificate.devices_count}): ${certificate.tracking_codes.join(', ')}`,
-    ].join('\n');
-
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${certificate.certificate_id}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadHandoverCertificatePdf(certificate);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden">
-        <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden max-h-[92vh] flex flex-col">
+        <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center">
               <ShieldCheck className="h-5 w-5 text-emerald-400" />
             </div>
             <div>
               <p className="text-xs font-mono text-emerald-300">
-                CPCB FORM-6 CUSTODY MANIFEST · VERIFIED
+                CPCB FORM-6 CUSTODY &amp; DISPATCH INVOICE
               </p>
               <h2 className="text-lg font-bold tracking-tight">
-                Digital E-Waste Handover Certificate
+                Digital Handover Certificate &amp; Invoice
               </h2>
             </div>
           </div>
@@ -269,10 +249,10 @@ export function HandoverCertificateModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 overflow-y-auto">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm border-b border-slate-200 pb-4">
             <div>
-              <span className="text-xs text-slate-500">Certificate ID</span>
+              <span className="text-xs text-slate-500">Certificate / Invoice ID</span>
               <p className="font-mono font-semibold text-slate-900 mt-0.5">
                 {certificate.certificate_id}
               </p>
@@ -284,12 +264,12 @@ export function HandoverCertificateModal({
               </p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Transferring Collector</span>
+              <span className="text-xs text-slate-500">Transferring Hub / Collector</span>
               <p className="font-semibold text-slate-900 mt-0.5">{certificate.collector_name}</p>
               <p className="text-xs text-slate-500">{certificate.collector_location}</p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Receiving Authorised Recycler</span>
+              <span className="text-xs text-slate-500">Receiving Authorised Buyer</span>
               <p className="font-semibold text-slate-900 mt-0.5">{certificate.recycler_name}</p>
               <p className="text-xs font-mono text-emerald-700">
                 {certificate.recycler_license} ({certificate.issuing_authority})
@@ -324,9 +304,54 @@ export function HandoverCertificateModal({
             </div>
           </div>
 
+          {/* Dispatch Invoice Price Breakdown */}
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs">
+            <div className="font-bold text-slate-900 text-sm mb-2">
+              Dispatch Invoice Valuation Summary
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-600">Seller Indicative Estimate (Locked)</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {certificate.indicative_price_inr !== undefined
+                  ? formatINR(certificate.indicative_price_inr)
+                  : '—'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-600">Post-Inspection Confirmed Payout</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {certificate.confirmed_price_inr !== null &&
+                certificate.confirmed_price_inr !== undefined
+                  ? formatINR(certificate.confirmed_price_inr)
+                  : 'Pending'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-600">Company Logistics, Testing &amp; Handling</span>
+              <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                {certificate.company_cost_inr !== undefined
+                  ? formatINR(certificate.company_cost_inr)
+                  : '—'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-slate-200 font-bold text-emerald-800">
+              <span>Buyer Invoice Total</span>
+              <span className="font-mono text-base tabular-nums">
+                {certificate.buyer_invoice_inr !== null &&
+                certificate.buyer_invoice_inr !== undefined
+                  ? formatINR(certificate.buyer_invoice_inr)
+                  : certificate.confirmed_price_inr !== null &&
+                    certificate.confirmed_price_inr !== undefined
+                  ? formatINR(certificate.confirmed_price_inr)
+                  : '—'}
+              </span>
+            </div>
+          </div>
+
           <div>
             <span className="text-xs text-slate-500">
-              Verified Device Passports ({certificate.devices_count})
+              Verified Device Passports ({certificate.devices_count}
+              {certificate.total_units ? ` · ${certificate.total_units} units` : ''})
             </span>
             <div className="mt-2 flex flex-wrap gap-2">
               {certificate.tracking_codes.map((code) => (
@@ -343,7 +368,7 @@ export function HandoverCertificateModal({
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-200 no-print">
             <span className="text-xs text-emerald-700 font-medium inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4" />
-              OTP custody transfer verified &amp; logged
+              OTP custody transfer verified &amp; invoiced
             </span>
             <div className="flex items-center gap-2.5">
               <button
@@ -358,163 +383,11 @@ export function HandoverCertificateModal({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors whitespace-nowrap"
               >
                 <Download className="h-4 w-4" />
-                Download Record
+                Download PDF
               </button>
             </div>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-export function AuthModal({
-  isOpen,
-  onClose,
-  onSignIn,
-}: {
-  isOpen: boolean;
-  onClose: () => void;
-  onSignIn: (payload: { name: string; email: string; role: AppRole; organization: string }) => void;
-}) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
-  const [name, setName] = useState('Pratham Tayade');
-  const [email, setEmail] = useState('ops@ecotrace.in');
-  const [organization, setOrganization] = useState('Mumbai Tech Circular Hub');
-  const [role, setRole] = useState<AppRole>('collector');
-  const [password, setPassword] = useState('••••••••••');
-
-  if (!isOpen) return null;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSignIn({
-      name: name.trim() || 'EcoTrace User',
-      email: email.trim() || 'user@ecotrace.in',
-      role,
-      organization: organization.trim() || 'EcoTrace Partner',
-    });
-    onClose();
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs no-print">
-      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <div className="flex items-center gap-2">
-            <Lock className="h-4 w-4 text-emerald-600" />
-            <h2 className="text-base font-bold text-slate-900">
-              {mode === 'login' ? 'Sign In to EcoTrace' : 'Create EcoTrace Account'}
-            </h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-            aria-label="Close authentication modal"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="flex p-1 bg-slate-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setMode('login')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                mode === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('signup')}
-              className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                mode === 'signup' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-              }`}
-            >
-              Register Role
-            </button>
-          </div>
-
-          {mode === 'signup' && (
-            <>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Organization / Facility
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={organization}
-                  onChange={(e) => setOrganization(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            </>
-          )}
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Work Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">
-              Supabase Auth Role
-            </label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as AppRole)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="generator">Generator (Household / IT Enterprise)</option>
-              <option value="collector">Collector (Aggregator Hub)</option>
-              <option value="recycler">Recycler (CPCB/SPCB Facility)</option>
-              <option value="admin">Admin (CPCB/SPCB Verifier)</option>
-            </select>
-          </div>
-
-          <p className="text-xs text-slate-500 leading-relaxed">
-            Connected to EcoTrace Auth layer (`USE_MOCK_DATA` active for live demo; switchable to
-            Supabase Auth via `VITE_SUPABASE_URL`).
-          </p>
-
-          <button
-            type="submit"
-            className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors"
-          >
-            {mode === 'login' ? 'Sign In & Activate Role' : 'Create Account & Continue'}
-          </button>
-        </form>
       </div>
     </div>
   );

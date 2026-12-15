@@ -5,15 +5,17 @@ import {
   CheckCircle2,
   Clock,
   Layers,
+  PackageCheck,
   PackagePlus,
   ShieldCheck,
 } from 'lucide-react';
+import { MIN_UNITS_PER_LOT } from '../services/ewasteApi';
 import type {
   DemoPersona,
   EwastePlatformState,
   NavSectionId,
 } from '../types/ewaste';
-import { CATEGORY_LABELS, formatINR } from '../utils/deviceGraphics';
+import { CATEGORY_SHORT_LABELS, formatINR } from '../utils/deviceGraphics';
 import { VerificationBadge } from './StatusIndicators';
 
 function formatCountdown(isoDate: string, nowMs: number): string {
@@ -34,11 +36,12 @@ export function LotsPriceDiscoveryView({
 }: {
   state: EwastePlatformState;
   persona: DemoPersona;
-  onCreateLot: (deviceIds: string[]) => Promise<void>;
+  onCreateLot: (deviceIds: string[], customTitle?: string) => Promise<void>;
   onAcceptOffer: (offerId: string) => Promise<void>;
   onNavigate: (section: NavSectionId) => void;
 }) {
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
+  const [customLotTitle, setCustomLotTitle] = useState('');
   const [activeLotId, setActiveLotId] = useState<string>(
     state.lots.find((l) => l.status === 'OPEN')?.id ?? state.lots[0]?.id ?? ''
   );
@@ -55,16 +58,31 @@ export function LotsPriceDiscoveryView({
     [state.devices]
   );
 
-  const selectedWeight = useMemo(
-    () =>
-      pickupRequestedDevices
-        .filter((d) => selectedDeviceIds.includes(d.id))
-        .reduce((sum, d) => sum + d.estimated_weight_kg, 0),
+  const selectedDevices = useMemo(
+    () => pickupRequestedDevices.filter((d) => selectedDeviceIds.includes(d.id)),
     [pickupRequestedDevices, selectedDeviceIds]
   );
 
+  const selectedWeight = useMemo(
+    () => selectedDevices.reduce((sum, d) => sum + d.estimated_weight_kg, 0),
+    [selectedDevices]
+  );
+
+  const selectedUnits = useMemo(
+    () => selectedDevices.reduce((sum, d) => sum + (d.unit_count || 1), 0),
+    [selectedDevices]
+  );
+
+  const meetsMinLotUnits = selectedUnits >= MIN_UNITS_PER_LOT;
+
+  // Buyers only see bulk lots with >= 20 units (cannot buy 1-2 single units)
+  const marketplaceLots = useMemo(
+    () => state.lots.filter((l) => l.total_units >= MIN_UNITS_PER_LOT),
+    [state.lots]
+  );
+
   const activeLot =
-    state.lots.find((l) => l.id === activeLotId) ?? state.lots[0] ?? null;
+    marketplaceLots.find((l) => l.id === activeLotId) ?? marketplaceLots[0] ?? null;
 
   const lotOffers = useMemo(() => {
     if (!activeLot) return [];
@@ -78,73 +96,91 @@ export function LotsPriceDiscoveryView({
   };
 
   const handleBuildLot = async () => {
-    if (selectedDeviceIds.length === 0) return;
+    if (!meetsMinLotUnits) return;
     setIsCreatingLot(true);
     try {
-      await onCreateLot(selectedDeviceIds);
+      await onCreateLot(selectedDeviceIds, customLotTitle);
       setSelectedDeviceIds([]);
+      setCustomLotTitle('');
     } finally {
       setIsCreatingLot(false);
     }
   };
 
+  const maxBenchmarkCeiling = Math.max(
+    ...state.benchmarks.map((b) => b.max_rate_inr_kg),
+    300
+  );
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Collection Lots &amp; Price Discovery
+            Bulk Collection Lots (Min {MIN_UNITS_PER_LOT} Units) &amp; Buyer Marketplace
           </h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Consolidate pickup-ready devices into lots and compare non-binding benchmarks strictly
-            against binding offers from CPCB-authorised recyclers.
+          <p className="text-xs text-slate-500 mt-0.5">
+            Hidden logistics (2–3d pickup + 2–3d drop) · Minimum {MIN_UNITS_PER_LOT} items per lot · Buyer price includes processing &amp; handling overhead
           </p>
         </div>
         <button
           onClick={() => onNavigate('handover')}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
         >
-          Go to Handover Terminal
+          Open Handover &amp; Invoices
         </button>
       </div>
 
-      {/* Lot Builder */}
+      {/* Admin Lot Builder (Minimum 20 Units Enforced) */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Lot Builder — Pickup Requested Queue ({pickupRequestedDevices.length})
+              Admin Lot Builder ({pickupRequestedDevices.length} Batches in 2–3d Pickup/Drop Queue)
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Select devices waiting for aggregation to bundle into a formal Collection Lot
+            <p className="text-xs text-slate-500">
+              Buyers cannot buy 1 or 2 individual items — select batches totaling at least {MIN_UNITS_PER_LOT} units to publish a Buyer Lot
             </p>
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
-            <div className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono tabular-nums text-slate-700">
-              Selected: <strong className="text-slate-900">{selectedDeviceIds.length}</strong>{' '}
-              devices · <strong className="text-emerald-700">{selectedWeight.toFixed(1)} kg</strong>
+            <div
+              className={`px-3 py-1.5 rounded-lg border text-xs font-mono tabular-nums ${
+                meetsMinLotUnits
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              {selectedUnits} / {MIN_UNITS_PER_LOT} min units · {selectedWeight.toFixed(1)} kg
             </div>
             <button
               onClick={handleBuildLot}
-              disabled={selectedDeviceIds.length === 0 || isCreatingLot}
+              disabled={!meetsMinLotUnits || isCreatingLot}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition-colors whitespace-nowrap"
             >
               <PackagePlus className="h-4 w-4" />
-              <span>{isCreatingLot ? 'Creating Lot...' : 'Create Collection Lot'}</span>
+              <span>
+                {isCreatingLot
+                  ? 'Publishing...'
+                  : meetsMinLotUnits
+                  ? 'Publish 20+ Unit Buyer Lot'
+                  : `Need ${Math.max(0, MIN_UNITS_PER_LOT - selectedUnits)} More Units`}
+              </span>
             </button>
           </div>
         </div>
 
+        <input
+          type="text"
+          value={customLotTitle}
+          onChange={(e) => setCustomLotTitle(e.target.value)}
+          placeholder="Optional Buyer Lot Title (e.g. Q4 Enterprise ThinkPad & Monitor Bulk Lot)"
+          className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        />
+
         {pickupRequestedDevices.length === 0 ? (
-          <div className="p-6 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center space-y-2">
-            <p className="text-sm font-medium text-slate-700">
-              No devices are currently awaiting lot consolidation.
-            </p>
-            <p className="text-xs text-slate-500">
-              Go to AI Device Intake and click &ldquo;Request Pickup&rdquo; on a registered device
-              to queue it here.
-            </p>
+          <div className="p-5 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+            Queue is empty. Request pickup on registered items in Seller Intake to assemble a 20+ unit lot.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -168,7 +204,7 @@ export function LotsPriceDiscoveryView({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-xs font-semibold text-slate-900">
-                        {device.tracking_code}
+                        {device.tracking_code} · {device.unit_count} units
                       </span>
                       <span className="font-mono text-xs font-bold text-slate-800 tabular-nums">
                         {device.estimated_weight_kg.toFixed(1)} kg
@@ -177,8 +213,12 @@ export function LotsPriceDiscoveryView({
                     <div className="text-sm font-medium text-slate-900 truncate mt-0.5">
                       {device.name}
                     </div>
-                    <div className="text-xs text-slate-500 truncate mt-0.5">
-                      {CATEGORY_LABELS[device.category]} · {device.location}
+                    <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
+                      {device.specifications}
+                    </div>
+                    <div className="text-[11px] font-mono text-emerald-700 mt-1 tabular-nums">
+                      Seller Est {formatINR(device.indicative_price ?? 0)} → Buyer Est{' '}
+                      {formatINR(device.buyer_price_inr ?? 0)}
                     </div>
                   </div>
                 </label>
@@ -188,13 +228,91 @@ export function LotsPriceDiscoveryView({
         )}
       </section>
 
+      {/* Buyer Bulk Lot Marketplace Cards (Minimum 20 Units) */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <PackageCheck className="h-4 w-4 text-emerald-600" />
+            Buyer Bulk Lot Catalog ({marketplaceLots.length} Published Lots · Min {MIN_UNITS_PER_LOT} Units)
+          </h2>
+          <span className="text-xs text-slate-500">
+            Displays Title, Images, Buyer Lot Price (incl. company logistics/QC), and Hardware Specifications
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {marketplaceLots.map((lot) => {
+            const isSelected = activeLot?.id === lot.id;
+            return (
+              <article
+                key={lot.id}
+                onClick={() => setActiveLotId(lot.id)}
+                className={`rounded-xl border bg-white p-4 space-y-3 cursor-pointer transition-colors ${
+                  isSelected
+                    ? 'border-emerald-600 ring-1 ring-emerald-500/30'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-mono font-semibold text-slate-500">
+                      {lot.lot_code} · {lot.total_units} Units ({lot.total_estimated_weight_kg.toFixed(1)} kg)
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900 mt-0.5">{lot.title}</h3>
+                  </div>
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded shrink-0">
+                    {lot.status.replaceAll('_', ' ')}
+                  </span>
+                </div>
+
+                {/* Lot Images */}
+                <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-lg p-2 overflow-x-auto">
+                  {lot.images.map((imgSrc, idx) => (
+                    <img
+                      key={idx}
+                      src={imgSrc}
+                      alt={`${lot.title} preview ${idx + 1}`}
+                      className="h-16 w-24 object-contain rounded bg-white border border-slate-200 shrink-0"
+                    />
+                  ))}
+                </div>
+
+                {/* Specifications */}
+                <div className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                  <span className="font-semibold text-slate-800">Specifications: </span>
+                  {lot.specifications_summary}
+                </div>
+
+                {/* Buyer Price vs Seller Base */}
+                <div className="flex items-end justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-500">
+                      Buyer Lot Price (incl. logistics &amp; QC)
+                    </div>
+                    <div className="text-lg font-mono font-bold text-emerald-700 tabular-nums">
+                      {formatINR(lot.buyer_lot_price)}
+                    </div>
+                  </div>
+                  {persona.role !== 'buyer' && (
+                    <div className="text-right text-[11px] font-mono text-slate-500 tabular-nums">
+                      <div>Seller Base: {formatINR(lot.indicative_price ?? 0)}</div>
+                      <div>Ops Cost: +{formatINR(lot.company_cost_inr)}</div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Active Lots Selector Strip */}
       <section className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-slate-600 mr-1 flex items-center gap-1.5">
           <Layers className="h-3.5 w-3.5" />
-          Inspect Lot:
+          Active Lot Quotes:
         </span>
-        {state.lots.map((lot) => {
+        {marketplaceLots.map((lot) => {
           const isSelected = activeLot?.id === lot.id;
           return (
             <button
@@ -206,105 +324,104 @@ export function LotsPriceDiscoveryView({
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
-              {lot.lot_code} · {lot.total_estimated_weight_kg.toFixed(1)} kg ·{' '}
-              {lot.status.replaceAll('_', ' ')}
+              {lot.lot_code} · {lot.total_units} units · {formatINR(lot.buyer_lot_price)}
             </button>
           );
         })}
       </section>
 
-      {/* STRICT TWO-COLUMN PRICE DISCOVERY ARCHITECTURE */}
+      {/* STRICT TWO-COLUMN PRICE DISCOVERY */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* LEFT COLUMN — Indicative Market Benchmarks (Non-Binding) */}
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
-            <div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide bg-sky-100 text-sky-900 border border-sky-200 rounded">
-                <BookOpen className="h-3 w-3" />
-                INDICATIVE BENCHMARK
-              </span>
-              <h2 className="text-base font-bold text-slate-900 mt-1.5">
-                Indicative Market Benchmarks (Non-Binding)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Read-only reference rates published for price transparency. Not a payable quote.
-              </p>
-            </div>
+          <div className="px-5 py-4 bg-slate-50 border-b border-slate-200">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold bg-sky-100 text-sky-900 border border-sky-200 rounded">
+              <BookOpen className="h-3 w-3" />
+              INDICATIVE BENCHMARK (NON-BINDING)
+            </span>
+            <h2 className="text-base font-bold text-slate-900 mt-1.5">
+              Published Reference Rates
+            </h2>
           </div>
 
           <div className="divide-y divide-slate-100">
-            {state.benchmarks.map((bm) => (
-              <div key={bm.id} className="p-4 flex flex-col gap-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {CATEGORY_LABELS[bm.category]}
-                    </h3>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      Source: <span className="font-medium text-slate-700">{bm.source}</span> ·
-                      Effective: <span className="font-mono">{bm.effective_date}</span>
+            {state.benchmarks.map((bm) => {
+              const leftPct = (bm.min_rate_inr_kg / maxBenchmarkCeiling) * 100;
+              const widthPct =
+                ((bm.max_rate_inr_kg - bm.min_rate_inr_kg) / maxBenchmarkCeiling) * 100;
+              const medianPct = (bm.median_rate_inr_kg / maxBenchmarkCeiling) * 100;
+
+              return (
+                <div key={bm.id} className="p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {CATEGORY_SHORT_LABELS[bm.category]}
+                      </h3>
+                      <div className="text-[11px] text-slate-500">
+                        {bm.source} · <span className="font-mono">{bm.effective_date}</span>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
+                        ₹{bm.min_rate_inr_kg}–₹{bm.max_rate_inr_kg}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500">
+                        {bm.unit} (Med ₹{bm.median_rate_inr_kg})
+                      </div>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-sm font-mono font-bold text-slate-900 tabular-nums">
-                      ₹{bm.min_rate_inr_kg}–₹{bm.max_rate_inr_kg}
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-500">
-                      {bm.unit} (Median ₹{bm.median_rate_inr_kg})
-                    </div>
+
+                  <div className="relative h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="absolute top-0 bottom-0 bg-sky-400/70 rounded-full"
+                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                    />
+                    <div
+                      className="absolute top-0 bottom-0 w-1 bg-slate-900 rounded-full"
+                      style={{ left: `${medianPct}%` }}
+                    />
                   </div>
                 </div>
-                <p className="text-xs text-slate-600">{bm.notes}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
-        {/* RIGHT COLUMN — Confirmed Recycler Offers (Binding Quotes) */}
+        {/* RIGHT COLUMN — Confirmed Buyer Offers (Binding Quotes) */}
         <div className="bg-white border border-emerald-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 bg-emerald-50/60 border-b border-emerald-200">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide bg-emerald-600 text-white rounded">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-600 text-white rounded">
                 <ShieldCheck className="h-3 w-3" />
-                BINDING OFFER · AUTHORISED RECYCLER
+                BINDING LOT OFFER · AUTHORISED BUYER
               </span>
               {activeLot && (
                 <span className="font-mono text-xs font-semibold text-slate-700">
-                  {activeLot.lot_code} ({activeLot.total_estimated_weight_kg.toFixed(1)} kg)
+                  {activeLot.lot_code} · {activeLot.total_units} units
                 </span>
               )}
             </div>
             <h2 className="text-base font-bold text-slate-900 mt-1.5">
-              Confirmed Recycler Offers (Binding Quotes)
+              Confirmed Buyer Quotes
             </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Firm commercial quotes accepted only from CPCB/SPCB verified facilities.
-            </p>
           </div>
 
-          <div className="p-4 space-y-4">
-            {persona.id === 'recycler_unverified' && (
-              <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-800">
-                <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold">Unverified Facility Notice:</span> Metro Scrap Co.
-                  cannot submit binding offers here. Only CPCB/SPCB authorised recyclers appear in
-                  Confirmed Offers.
-                </div>
+          <div className="p-4 space-y-3.5">
+            {persona.id === 'buyer_unverified' && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2 text-xs text-red-800">
+                <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+                <span>
+                  Unverified buyers are blocked from bidding on bulk lots.
+                </span>
               </div>
             )}
 
             {!activeLot ? (
-              <p className="text-sm text-slate-500">Create a collection lot to receive offers.</p>
+              <p className="text-sm text-slate-500">Select or publish a 20+ unit lot.</p>
             ) : lotOffers.length === 0 ? (
-              <div className="p-6 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center space-y-2">
-                <p className="text-sm font-medium text-slate-700">
-                  No confirmed offers submitted yet for {activeLot.lot_code}.
-                </p>
-                <p className="text-xs text-slate-500">
-                  Switch to &ldquo;Recycler (Authorised — GreenCycle CPCB)&rdquo; in the top bar
-                  and open the Handover Terminal to submit a binding quote.
-                </p>
+              <div className="p-6 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                No quotes yet for {activeLot.lot_code}. Switch to Authorised Buyer in Handover &amp; Invoices to submit a binding offer.
               </div>
             ) : (
               lotOffers.map((offer) => {
@@ -329,28 +446,24 @@ export function LotsPriceDiscoveryView({
                           <VerificationBadge status={offer.verification_status} />
                         </div>
                         <p className="text-xs font-mono text-slate-500 mt-1">
-                          License: {offer.recycler_license}
+                          {offer.recycler_license}
                         </p>
                       </div>
 
                       <div className="text-right">
-                        <div className="text-lg font-mono font-bold text-emerald-700 tabular-nums">
+                        <div className="text-xl font-mono font-bold text-emerald-700 tabular-nums">
                           {formatINR(offer.total_offer_inr)}
                         </div>
                         <div className="text-xs font-mono text-slate-600 tabular-nums">
-                          ₹{offer.rate_per_kg_inr}/kg binding rate
+                          ₹{offer.rate_per_kg_inr}/kg
                         </div>
                       </div>
                     </div>
 
-                    <p className="text-xs text-slate-600">{offer.notes}</p>
-
                     <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100 flex-wrap">
                       <span className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-500">
                         <Clock className="h-3.5 w-3.5" />
-                        {isAccepted
-                          ? 'Offer Locked & Accepted'
-                          : formatCountdown(offer.valid_until, nowMs)}
+                        {isAccepted ? 'Accepted' : formatCountdown(offer.valid_until, nowMs)}
                       </span>
 
                       {isAccepted ? (
