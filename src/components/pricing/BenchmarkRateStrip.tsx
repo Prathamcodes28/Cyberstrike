@@ -28,14 +28,14 @@ export function BenchmarkRateStrip({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-slate-900">
-            Provenance-Backed Price Benchmarks
+            Current Market Reference Rates
           </h2>
           <p className="text-xs text-slate-500">
-            Reference rates with explicit source, unit, and freshness audit
+            Transparent benchmark rates verified against published CPCB &amp; market schedules
           </p>
         </div>
-        <span className="text-[11px] font-mono text-slate-500">
-          {rows.length} published schedules · 7-day staleness guard
+        <span className="text-[11px] font-medium text-slate-500">
+          {rows.length} active categories · Updated weekly
         </span>
       </div>
 

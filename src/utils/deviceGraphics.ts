@@ -1,4 +1,4 @@
-import type { DeviceCategory, DeviceStatus } from '../types/ewaste';
+import type { DeviceCategory, DeviceStatus, DualOfferStatus, LotStatus } from '../types/ewaste';
 
 export const CATEGORY_LABELS: Record<DeviceCategory, string> = {
   IT_TELECOM: 'IT & Telecom Equipment',
@@ -28,12 +28,26 @@ export const STATUS_STEPS: DeviceStatus[] = [
 ];
 
 export const STATUS_LABELS: Record<DeviceStatus, string> = {
-  REGISTERED: 'Registered',
-  PICKUP_REQUESTED: 'Pickup Requested',
-  IN_COLLECTION_LOT: 'In Collection Lot',
+  REGISTERED: 'Listed',
+  PICKUP_REQUESTED: 'Pickup Scheduled',
+  IN_COLLECTION_LOT: 'Grouped in Lot',
   PICKED_UP: 'Picked Up',
-  HANDED_OVER_TO_RECYCLER: 'Handed Over',
-  RECYCLED_CERTIFIED: 'Recycled Certified',
+  HANDED_OVER_TO_RECYCLER: 'Handed to Recycler',
+  RECYCLED_CERTIFIED: 'Recycled & Certified',
+};
+
+export const LOT_STATUS_LABELS: Record<LotStatus, string> = {
+  OPEN: 'Open for Quotes',
+  OFFER_ACCEPTED: 'Quote Accepted',
+  HANDOVER_PENDING: 'Ready for Pickup',
+  HANDED_OVER: 'Handed Over',
+  RECYCLED: 'Recycled & Certified',
+};
+
+export const DUAL_OFFER_STATUS_LABELS: Record<DualOfferStatus, string> = {
+  INDICATIVE_ONLY: 'Initial Estimate',
+  CONFIRMED_PENDING_APPROVAL: 'Awaiting Seller Approval',
+  CONFIRMED_ACCEPTED: 'Final Price Confirmed',
 };
 
 export function formatINR(amount: number): string {

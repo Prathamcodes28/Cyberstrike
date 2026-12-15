@@ -15,7 +15,12 @@ import type {
   HandoverCertificate,
   LifecycleEvent,
 } from '../types/ewaste';
-import { CATEGORY_LABELS, formatINR, formatTimestamp } from '../utils/deviceGraphics';
+import {
+  CATEGORY_LABELS,
+  STATUS_LABELS,
+  formatINR,
+  formatTimestamp,
+} from '../utils/deviceGraphics';
 import { downloadHandoverCertificatePdf } from '../utils/pdfCertificate';
 import { DeviceLifecycleStepper, DeviceStatusBadge } from './StatusIndicators';
 
@@ -111,12 +116,20 @@ export function AuditTrailDrawer({
     .filter((e) => e.device_id === device.id)
     .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
+  const roleLabels: Record<string, string> = {
+    seller: 'Seller',
+    admin: 'Operations',
+    buyer: 'Recycler',
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs no-print">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="custody-history-title"
         className="relative w-full max-w-xl bg-white h-full border-l border-slate-200 shadow-2xl flex flex-col"
-        aria-label="Device Audit Trail"
       >
         <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-slate-200">
           <div>
@@ -125,12 +138,15 @@ export function AuditTrailDrawer({
               <span aria-hidden="true">·</span>
               <span>{CATEGORY_LABELS[device.category]}</span>
             </div>
-            <h2 className="text-lg font-bold text-slate-900 mt-1">{device.name}</h2>
+            <h2 id="custody-history-title" className="text-lg font-bold text-slate-900 mt-1">
+              {device.name}
+            </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-            aria-label="Close audit trail"
+            aria-label="Close custody history"
           >
             <X className="h-5 w-5" />
           </button>
@@ -157,10 +173,10 @@ export function AuditTrailDrawer({
 
           <div>
             <h3 className="text-sm font-semibold text-slate-900 mb-4">
-              Immutable Custody &amp; Lifecycle Events ({deviceEvents.length})
+              Custody &amp; Recycling Timeline ({deviceEvents.length})
             </h3>
             {deviceEvents.length === 0 ? (
-              <p className="text-sm text-slate-500">No lifecycle events recorded yet.</p>
+              <p className="text-sm text-slate-500">No tracking updates recorded yet.</p>
             ) : (
               <ol className="relative border-l border-slate-200 ml-3 space-y-5">
                 {deviceEvents.map((evt, index) => (
@@ -172,7 +188,7 @@ export function AuditTrailDrawer({
                     />
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-semibold text-slate-900">
-                        {evt.status.replaceAll('_', ' ')}
+                        {STATUS_LABELS[evt.status] ?? evt.status.replaceAll('_', ' ')}
                       </span>
                       <span className="text-xs font-mono text-slate-500 tabular-nums">
                         {formatTimestamp(evt.timestamp)}
@@ -182,7 +198,7 @@ export function AuditTrailDrawer({
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1">
                         <UserCheck className="h-3.5 w-3.5" />
-                        {evt.actor_name} ({evt.actor_role})
+                        {evt.actor_name} ({roleLabels[evt.actor_role] ?? evt.actor_role})
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1">
@@ -225,25 +241,31 @@ export function HandoverCertificateModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden max-h-[92vh] flex flex-col">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="certificate-modal-title"
+        className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-2xl w-full overflow-hidden max-h-[92vh] flex flex-col"
+      >
         <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center">
               <ShieldCheck className="h-5 w-5 text-emerald-400" />
             </div>
             <div>
-              <p className="text-xs font-mono text-emerald-300">
-                CPCB FORM-6 CUSTODY &amp; DISPATCH INVOICE
+              <p className="text-xs font-medium text-emerald-300">
+                CPCB Form-6 Handover Certificate &amp; Invoice
               </p>
-              <h2 className="text-lg font-bold tracking-tight">
-                Digital Handover Certificate &amp; Invoice
+              <h2 id="certificate-modal-title" className="text-lg font-bold tracking-tight">
+                Official Recycling &amp; Payout Invoice
               </h2>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-2 text-slate-400 hover:text-white rounded-lg transition-colors no-print"
-            aria-label="Close certificate"
+            aria-label="Close invoice"
           >
             <X className="h-5 w-5" />
           </button>
@@ -258,18 +280,18 @@ export function HandoverCertificateModal({
               </p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Collection Lot &amp; Issued At</span>
+              <span className="text-xs text-slate-500">Lot &amp; Issue Date</span>
               <p className="font-mono font-semibold text-slate-900 mt-0.5">
                 {certificate.lot_code} · {formatTimestamp(certificate.issued_at)}
               </p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Transferring Hub / Collector</span>
+              <span className="text-xs text-slate-500">Collection Hub</span>
               <p className="font-semibold text-slate-900 mt-0.5">{certificate.collector_name}</p>
               <p className="text-xs text-slate-500">{certificate.collector_location}</p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Receiving Authorised Buyer</span>
+              <span className="text-xs text-slate-500">Verified Recycling Partner</span>
               <p className="font-semibold text-slate-900 mt-0.5">{certificate.recycler_name}</p>
               <p className="text-xs font-mono text-emerald-700">
                 {certificate.recycler_license} ({certificate.issuing_authority})
@@ -279,19 +301,19 @@ export function HandoverCertificateModal({
 
           <div className="grid grid-cols-3 gap-4 bg-slate-50 border border-slate-200 rounded-lg p-4">
             <div>
-              <span className="text-xs text-slate-500">Estimated Mass</span>
+              <span className="text-xs text-slate-500">Estimated Weight</span>
               <p className="text-lg font-mono font-bold text-slate-900 tabular-nums mt-0.5">
                 {certificate.estimated_weight_kg.toFixed(1)} kg
               </p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Actual Weighed Mass</span>
+              <span className="text-xs text-slate-500">Verified Scale Weight</span>
               <p className="text-lg font-mono font-bold text-emerald-700 tabular-nums mt-0.5">
                 {certificate.actual_weight_kg.toFixed(1)} kg
               </p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Weight Variance</span>
+              <span className="text-xs text-slate-500">Weight Difference</span>
               <p
                 className={`text-lg font-mono font-bold tabular-nums mt-0.5 ${
                   Math.abs(certificate.variance_pct) > 10 ? 'text-amber-600' : 'text-slate-900'
@@ -307,10 +329,10 @@ export function HandoverCertificateModal({
           {/* Dispatch Invoice Price Breakdown */}
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs">
             <div className="font-bold text-slate-900 text-sm mb-2">
-              Dispatch Invoice Valuation Summary
+              Invoice Price Summary
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">Seller Indicative Estimate (Locked)</span>
+              <span className="text-slate-600">Initial Estimated Value</span>
               <span className="font-mono font-semibold text-slate-900 tabular-nums">
                 {certificate.indicative_price_inr !== undefined
                   ? formatINR(certificate.indicative_price_inr)
@@ -318,7 +340,7 @@ export function HandoverCertificateModal({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">Post-Inspection Confirmed Payout</span>
+              <span className="text-slate-600">Final Inspected Value</span>
               <span className="font-mono font-semibold text-slate-900 tabular-nums">
                 {certificate.confirmed_price_inr !== null &&
                 certificate.confirmed_price_inr !== undefined
@@ -327,7 +349,7 @@ export function HandoverCertificateModal({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">Company Logistics, Testing &amp; Handling</span>
+              <span className="text-slate-600">Pickup, Sorting &amp; Quality Handling</span>
               <span className="font-mono font-semibold text-slate-900 tabular-nums">
                 {certificate.company_cost_inr !== undefined
                   ? formatINR(certificate.company_cost_inr)
@@ -335,7 +357,7 @@ export function HandoverCertificateModal({
               </span>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-slate-200 font-bold text-emerald-800">
-              <span>Buyer Invoice Total</span>
+              <span>Total Recycler Invoice</span>
               <span className="font-mono text-base tabular-nums">
                 {certificate.buyer_invoice_inr !== null &&
                 certificate.buyer_invoice_inr !== undefined
@@ -350,7 +372,7 @@ export function HandoverCertificateModal({
 
           <div>
             <span className="text-xs text-slate-500">
-              Verified Device Passports ({certificate.devices_count}
+              Included Device IDs ({certificate.devices_count}
               {certificate.total_units ? ` · ${certificate.total_units} units` : ''})
             </span>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -368,7 +390,7 @@ export function HandoverCertificateModal({
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-200 no-print">
             <span className="text-xs text-emerald-700 font-medium inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4" />
-              OTP custody transfer verified &amp; invoiced
+              Pickup code verified &amp; official invoice issued
             </span>
             <div className="flex items-center gap-2.5">
               <button

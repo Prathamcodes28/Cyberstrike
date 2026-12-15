@@ -167,7 +167,9 @@ export function IntakeView({
       setGeminiInsight(result);
     } catch (err) {
       setGeminiError(
-        err instanceof Error ? err.message : 'Gemini API analysis failed. Check Secrets configuration.'
+        err instanceof Error
+          ? err.message
+          : 'Could not auto-analyze this photo. You can still enter your device details manually.'
       );
     } finally {
       setIsScanning(false);
@@ -221,10 +223,10 @@ export function IntakeView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Seller E-Waste Intake &amp; Gemini Valuation
+            Sell Your E-Waste
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Enter category, weight, specifications &amp; 1 spec photo · Gemini computes recyclability, company cost &amp; rough Seller estimate
+            Upload a device or specification photo for an instant payout estimate and doorstep pickup
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -237,7 +239,7 @@ export function IntakeView({
               }`}
             >
               <ImageIcon className="h-3.5 w-3.5" />
-              Spec Photo
+              Device Photo
             </button>
             <button
               type="button"
@@ -247,7 +249,7 @@ export function IntakeView({
               }`}
             >
               <Box className="h-3.5 w-3.5" />
-              3D Twin
+              3D Preview
             </button>
           </div>
         </div>
@@ -262,10 +264,10 @@ export function IntakeView({
           <div className="lg:col-span-6 space-y-3.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-800">
-                1 Photo of System Specifications
+                Device or Specification Photo
               </span>
-              <span className="text-[11px] font-mono text-slate-500">
-                Pickup SLA: 2–3d · Drop SLA: 2–3d
+              <span className="text-[11px] font-medium text-slate-500">
+                Pickup within 2–3 business days
               </span>
             </div>
 
@@ -276,7 +278,7 @@ export function IntakeView({
                   <div className="absolute inset-0 z-20 rounded-xl bg-slate-900/50 flex items-center justify-center">
                     <div className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-mono flex items-center gap-2 border border-emerald-500/50">
                       <ScanLine className="h-4 w-4 text-emerald-400" />
-                      <span>Gemini Analyzing Specs &amp; Cost...</span>
+                      <span>Analyzing specifications &amp; value...</span>
                     </div>
                   </div>
                 )}
@@ -300,7 +302,7 @@ export function IntakeView({
                   <div className="absolute inset-0 bg-slate-900/40 flex flex-col items-center justify-center">
                     <div className="absolute inset-x-4 top-0 h-1 bg-emerald-400 animate-scan-beam rounded-full" />
                     <span className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-mono">
-                      Gemini Analyzing Specifications &amp; Photo...
+                      Analyzing Specifications &amp; Photo...
                     </span>
                   </div>
                 )}
@@ -335,7 +337,7 @@ export function IntakeView({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  Upload Spec Photo
+                  Upload Photo
                 </button>
                 <input
                   ref={fileInputRef}
@@ -354,7 +356,7 @@ export function IntakeView({
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>{isScanning ? 'Analyzing...' : 'Estimate via Gemini API'}</span>
+                  <span>{isScanning ? 'Analyzing...' : 'Auto-Estimate Value'}</span>
                 </button>
               </div>
             </div>
@@ -371,30 +373,24 @@ export function IntakeView({
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-emerald-950 flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
-                    Gemini Recyclability &amp; Cost Valuation
+                    Smart Valuation &amp; Recyclability Report
                   </span>
                   <span className="font-mono text-[11px] font-semibold text-emerald-800">
                     Recyclability: {geminiInsight.recyclability_score ?? 85}/100
                   </span>
                 </div>
                 <p className="text-slate-700 leading-relaxed">{geminiInsight.analysis_summary}</p>
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <div className="bg-white border border-emerald-200 rounded p-2">
-                    <div className="text-[10px] text-slate-500">Seller Rough Est.</div>
-                    <div className="font-mono font-bold text-slate-900 tabular-nums">
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="bg-white border border-emerald-200 rounded p-2.5">
+                    <div className="text-[10px] text-slate-500">Your Estimated Payout</div>
+                    <div className="font-mono font-bold text-emerald-700 text-sm tabular-nums">
                       {formatINR(geminiInsight.indicative_price ?? valuation.indicative_price)}
                     </div>
                   </div>
-                  <div className="bg-white border border-emerald-200 rounded p-2">
-                    <div className="text-[10px] text-slate-500">Company Cost</div>
-                    <div className="font-mono font-bold text-amber-700 tabular-nums">
-                      +{formatINR(geminiInsight.estimated_company_cost_inr ?? 0)}
-                    </div>
-                  </div>
-                  <div className="bg-white border border-emerald-200 rounded p-2">
-                    <div className="text-[10px] text-slate-500">Buyer Lot Est.</div>
-                    <div className="font-mono font-bold text-emerald-700 tabular-nums">
-                      {formatINR(geminiInsight.buyer_estimated_price_inr ?? 0)}
+                  <div className="bg-white border border-emerald-200 rounded p-2.5">
+                    <div className="text-[10px] text-slate-500">Handling &amp; Logistics</div>
+                    <div className="font-semibold text-slate-800 text-xs mt-0.5">
+                      Included (2–3 day pickup)
                     </div>
                   </div>
                 </div>
@@ -409,7 +405,7 @@ export function IntakeView({
               {aiConfidence !== undefined && (
                 <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded tabular-nums">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {Math.round(aiConfidence * 100)}% Gemini Match
+                  {Math.round(aiConfidence * 100)}% Spec Confidence
                 </span>
               )}
             </div>
@@ -457,8 +453,8 @@ export function IntakeView({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Weight (kg)
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Total Weight (kg)
                   </label>
                   <input
                     type="number"
@@ -471,8 +467,8 @@ export function IntakeView({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Units (Qty)
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Number of Devices
                   </label>
                   <input
                     type="number"
@@ -515,8 +511,8 @@ export function IntakeView({
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                Hazard Flags
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Safety &amp; Battery Notes
               </label>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {hazardFlags.map((flag) => (
@@ -548,7 +544,8 @@ export function IntakeView({
                       handleAddHazard();
                     }
                   }}
-                  placeholder="Add hazard..."
+                  placeholder="e.g., Swollen battery, broken glass..."
+                  aria-label="Add safety or battery note"
                   className="flex-1 px-3 py-1.5 text-xs border border-slate-200 rounded-lg"
                 />
                 <button
@@ -556,7 +553,7 @@ export function IntakeView({
                   onClick={handleAddHazard}
                   className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
                 >
-                  + Flag
+                  + Add Note
                 </button>
               </div>
             </div>
@@ -574,7 +571,7 @@ export function IntakeView({
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-60 transition-colors"
             >
               <Plus className="h-4 w-4" />
-              <span>{isSubmitting ? 'Registering...' : 'Register E-Waste & Lock Estimate'}</span>
+              <span>{isSubmitting ? 'Listing Item...' : 'List E-Waste & Lock Estimate'}</span>
             </button>
           </form>
         </div>
@@ -584,11 +581,11 @@ export function IntakeView({
       <section className="space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-base font-bold text-slate-900">
-            Seller Registered Items ({devices.length})
+            Your Registered E-Waste ({devices.length})
           </h2>
           <span className="text-xs text-slate-500 inline-flex items-center gap-1.5">
             <Clock className="h-3.5 w-3.5 text-slate-400" />
-            Hidden Process SLA: Pickup 2–3 Days · Hub Drop &amp; QC 2–3 Days
+            Standard Pickup: 2–3 business days · Hub inspection: 2–3 business days
           </span>
         </div>
 
@@ -639,11 +636,12 @@ export function IntakeView({
 
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
                 <button
+                  type="button"
                   onClick={() => onOpenAudit(device)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
                 >
                   <Eye className="h-3.5 w-3.5" />
-                  Audit
+                  View History
                 </button>
 
                 {device.status === 'REGISTERED' ? (
@@ -656,7 +654,7 @@ export function IntakeView({
                   </button>
                 ) : (
                   <span className="text-xs font-mono text-slate-500">
-                    {device.lot_code ?? 'Pickup 2–3d SLA'}
+                    {device.lot_code ?? 'Pickup Scheduled (2–3d)'}
                   </span>
                 )}
               </div>

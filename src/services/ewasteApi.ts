@@ -26,6 +26,7 @@ import {
 import {
   persistCertificateSupabase,
   persistDeviceRecordSupabase,
+  persistDevicesBatchSupabase,
   persistLotRecordSupabase,
 } from './supabaseClient';
 
@@ -35,7 +36,7 @@ export const DEMO_PERSONAS: DemoPersona[] = [
   {
     id: 'seller',
     role: 'seller',
-    label: '1. Seller (Intake & Specs)',
+    label: 'Seller · BKC FinTech',
     shortLabel: 'Seller',
     actorName: 'Aarav Mehta',
     organization: 'BKC FinTech Campus',
@@ -45,8 +46,8 @@ export const DEMO_PERSONAS: DemoPersona[] = [
   {
     id: 'admin',
     role: 'admin',
-    label: '2. Admin (Ops, Lots & Audit)',
-    shortLabel: 'Admin',
+    label: 'Operations Desk',
+    shortLabel: 'Operations',
     actorName: 'Suresh Iyer',
     organization: 'EcoTrace Hub & Compliance Desk',
     city: 'Andheri East Hub, Mumbai',
@@ -55,8 +56,8 @@ export const DEMO_PERSONAS: DemoPersona[] = [
   {
     id: 'buyer_authorised',
     role: 'buyer',
-    label: '3. Buyer (Authorised — GreenCycle)',
-    shortLabel: 'Buyer · Authorised',
+    label: 'Verified Buyer · GreenCycle',
+    shortLabel: 'Verified Buyer',
     actorName: 'Dr. Kavita Deshmukh',
     organization: 'GreenCycle Recovery Pvt. Ltd.',
     city: 'Taloja MIDC, Navi Mumbai',
@@ -66,8 +67,8 @@ export const DEMO_PERSONAS: DemoPersona[] = [
   {
     id: 'buyer_unverified',
     role: 'buyer',
-    label: '3. Buyer (Unverified — Metro Scrap)',
-    shortLabel: 'Buyer · Unverified',
+    label: 'Pending Buyer · Metro Scrap',
+    shortLabel: 'Unverified Buyer',
     actorName: 'Imran Shaikh',
     organization: 'Metro Scrap Co.',
     city: 'Kurla West, Mumbai',
@@ -624,7 +625,7 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     timestamp: '2026-12-02T09:15:00Z',
     location: '19.0653° N, 72.8681° E · BKC, Mumbai',
     weight_kg: 40.0,
-    notes: 'Gemini analyzed specs & photo for 22x Dell Latitude 5430 batch; Li-ion hazard tagged.',
+    notes: 'Inspection & photo verified for 22x Dell Latitude 5430 batch; lithium battery handling tagged.',
   },
   {
     id: 'evt-2',
@@ -636,7 +637,7 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     timestamp: '2026-12-02T10:05:00Z',
     location: 'BKC FinTech Campus, Mumbai',
     weight_kg: 40.0,
-    notes: 'Seller scheduled pickup (2–3 business day pickup SLA + 2–3 day hub drop SLA).',
+    notes: 'Pickup scheduled (2–3 business days for doorstep collection & hub arrival).',
   },
   {
     id: 'evt-3',
@@ -648,7 +649,7 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     timestamp: '2026-12-03T10:00:00Z',
     location: 'Andheri East Hub, Mumbai',
     weight_kg: 40.0,
-    notes: 'Admin verified 22 units into Collection Lot LOT-2026-101 (Meets >= 20 unit minimum).',
+    notes: 'Grouped 22 units into Verified Bulk Lot LOT-2026-101.',
   },
   {
     id: 'evt-4',
@@ -660,7 +661,7 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     timestamp: '2026-12-05T14:20:00Z',
     location: 'Taloja MIDC Gate 2 · Weighbridge #04',
     weight_kg: 39.0,
-    notes: 'OTP custody transfer verified; priced PDF Form-6 invoice issued.',
+    notes: 'Pickup verification code confirmed; Form-6 invoice issued.',
   },
   {
     id: 'evt-5',
@@ -684,7 +685,7 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     timestamp: '2026-12-10T14:20:00Z',
     location: '19.0022° N, 72.8300° E · Lower Parel, Mumbai',
     weight_kg: 26.4,
-    notes: '12x UPS Lithium Battery Packs registered via Gemini Specs Intake.',
+    notes: '12x UPS Lithium Battery Packs listed with specifications and photo.',
   },
   {
     id: 'evt-7',
@@ -696,7 +697,7 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     timestamp: '2026-12-10T14:25:00Z',
     location: 'Lower Parel, Mumbai',
     weight_kg: 26.4,
-    notes: 'Pickup SLA 2–3 business days; Drop SLA 2–3 business days.',
+    notes: 'Pickup & hub sorting scheduled (2–3 business days).',
   },
   {
     id: 'evt-8',
@@ -708,7 +709,7 @@ const INITIAL_EVENTS: LifecycleEvent[] = [
     timestamp: '2026-12-12T12:30:00Z',
     location: 'Andheri East Hub, Mumbai',
     weight_kg: 26.4,
-    notes: 'Bundled into 24-unit Bulk Lot LOT-2026-104 for Buyer Marketplace.',
+    notes: 'Included in 24-unit Verified Bulk Lot LOT-2026-104.',
   },
   {
     id: 'evt-9',
@@ -988,7 +989,7 @@ export async function requestPickup(
     timestamp: now,
     location: target.location,
     weight_kg: target.estimated_weight_kg,
-    notes: 'Pickup scheduled (2–3 business day pickup + 2–3 business day hub drop SLA).',
+    notes: 'Pickup scheduled (2–3 business days).',
   };
 
   const updatedDevice = nextDevices.find((d) => d.id === deviceId);
@@ -1115,10 +1116,13 @@ export async function createCollectionLot(
     timestamp: now,
     location: actor.city,
     weight_kg: d.estimated_weight_kg,
-    notes: `Admin aggregated ${d.unit_count} unit(s) into Bulk Lot ${lotCode} (${totalUnits} units total, ${totalWeight.toFixed(1)} kg).`,
+    notes: `Grouped ${d.unit_count} unit(s) into Bulk Lot ${lotCode} (${totalUnits} units total, ${totalWeight.toFixed(1)} kg).`,
   }));
 
   void persistLotRecordSupabase(newLot);
+  void persistDevicesBatchSupabase(
+    nextDevices.filter((d) => deviceIds.includes(d.id))
+  );
 
   return {
     lot: newLot,
@@ -1246,6 +1250,9 @@ export async function acceptConfirmedOffer(
 
   const updatedLot = nextLots.find((l) => l.id === offer.lot_id);
   if (updatedLot) void persistLotRecordSupabase(updatedLot);
+  void persistDevicesBatchSupabase(
+    nextDevices.filter((d) => lot.device_ids.includes(d.id))
+  );
 
   return {
     ...state,
@@ -1280,6 +1287,9 @@ export async function initiateHandover(
         }
       : l
   );
+
+  const updatedLot = nextLots.find((l) => l.id === lotId);
+  if (updatedLot) void persistLotRecordSupabase(updatedLot);
 
   return {
     otp,
@@ -1405,9 +1415,14 @@ export async function confirmHandover(
     timestamp: now,
     location: `${recyclerFacility.city} Weighbridge · ${recyclerFacility.license_number}`,
     weight_kg: Number((d.estimated_weight_kg * scaleFactor).toFixed(1)),
-    notes: `OTP custody verified. Lot ${lot.lot_code} weighed at ${actualTotal.toFixed(1)} kg. Dispatch Invoice ${certificate.certificate_id} issued for INR ${buyerInvoice.toLocaleString('en-IN')}.`,
+    notes: `Pickup verification code confirmed for Lot ${lot.lot_code} (${actualTotal.toFixed(1)} kg). Invoice ${certificate.certificate_id} issued for INR ${buyerInvoice.toLocaleString('en-IN')}.`,
   }));
 
+  const updatedLot = nextLots.find((l) => l.id === lotId);
+  if (updatedLot) void persistLotRecordSupabase(updatedLot);
+  void persistDevicesBatchSupabase(
+    nextDevices.filter((d) => lot.device_ids.includes(d.id))
+  );
   void persistCertificateSupabase(certificate);
 
   return {
@@ -1459,6 +1474,12 @@ export async function markLotRecycled(
       weight_kg: d.actual_weight_kg ?? d.estimated_weight_kg,
       notes: `Formal material recovery certified under ${recyclerFacility.license_number}.`,
     }));
+
+  const updatedLot = nextLots.find((l) => l.id === lotId);
+  if (updatedLot) void persistLotRecordSupabase(updatedLot);
+  void persistDevicesBatchSupabase(
+    nextDevices.filter((d) => lot.device_ids.includes(d.id))
+  );
 
   return {
     ...state,

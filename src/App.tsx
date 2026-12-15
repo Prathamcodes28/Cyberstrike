@@ -1,10 +1,11 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
   Building2,
   Camera,
   LayoutDashboard,
   LogIn,
+  LogOut,
   Menu,
   Package,
   Recycle,
@@ -28,7 +29,13 @@ import {
   submitDualOfferForLot,
   updateRecyclerVerification,
 } from './services/ewasteApi';
-import type { UnifiedAuthUser } from './services/supabaseClient';
+import {
+  getCurrentAuthenticatedUser,
+  hydratePlatformStateFromSupabase,
+  signOutUnified,
+  subscribeSupabaseAuthChanges,
+  type UnifiedAuthUser,
+} from './services/supabaseClient';
 import type {
   AppRole,
   ConditionGrade,
@@ -66,36 +73,36 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   {
     id: 'dashboard',
-    label: 'Impact Dashboard',
-    stage: 'Overview & 3D',
+    label: 'Impact Overview',
+    stage: 'Sustainability & Tracking',
     icon: LayoutDashboard,
     relevantRoles: ['seller', 'admin', 'buyer'],
   },
   {
     id: 'intake',
-    label: 'Seller Intake & AI',
-    stage: '1. Seller · Specs',
+    label: 'Sell E-Waste',
+    stage: 'Valuation & Pickup',
     icon: Camera,
     relevantRoles: ['seller'],
   },
   {
     id: 'lots',
-    label: 'Lots & Buyer Market',
-    stage: '2. Admin · 3. Buyer',
+    label: 'Bulk Marketplace',
+    stage: 'Verified 20+ Unit Lots',
     icon: Package,
     relevantRoles: ['admin', 'buyer'],
   },
   {
     id: 'handover',
     label: 'Handover & Invoices',
-    stage: 'OTP · Priced PDF',
+    stage: 'Verification & Form-6 PDF',
     icon: ArrowRightLeft,
     relevantRoles: ['admin', 'buyer', 'seller'],
   },
   {
     id: 'directory',
-    label: 'Buyer Compliance',
-    stage: 'Admin Audit',
+    label: 'Verified Recyclers',
+    stage: 'CPCB License Directory',
     icon: Building2,
     relevantRoles: ['admin', 'buyer', 'seller'],
   },
@@ -108,6 +115,8 @@ export default function App() {
   const [activePersona, setActivePersona] = useState<DemoPersona>(DEMO_PERSONAS[0]);
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
   const [authPortalOpen, setAuthPortalOpen] = useState(false);
+  const [signedInUser, setSignedInUser] = useState<UnifiedAuthUser | null>(null);
+  const isSignedIn = Boolean(signedInUser);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [auditDeviceId, setAuditDeviceId] = useState<string | null>(null);
@@ -130,6 +139,37 @@ export default function App() {
   }, []);
 
   const activeRecycler: RecyclerFacility | null = useMemo(() => {
+    if (signedInUser?.role === 'buyer') {
+      const licenseMatch = signedInUser.license_number
+        ? platformState.recyclers.find(
+            (r) =>
+              r.license_number.toLowerCase() ===
+              signedInUser.license_number!.toLowerCase()
+          )
+        : undefined;
+      if (licenseMatch) {
+        return {
+          ...licenseMatch,
+          is_authorised: signedInUser.is_authorised,
+          verification_status: signedInUser.is_authorised ? 'AUTHORISED' : 'PENDING_REVIEW',
+        };
+      }
+      return {
+        id: signedInUser.id,
+        name: signedInUser.organization || signedInUser.name,
+        city: signedInUser.city || 'Mumbai',
+        state: 'Maharashtra',
+        address: signedInUser.city || 'Mumbai, MH',
+        verification_status: signedInUser.is_authorised ? 'AUTHORISED' : 'PENDING_REVIEW',
+        is_authorised: signedInUser.is_authorised,
+        license_number: signedInUser.license_number || 'PENDING-VERIFICATION',
+        issuing_authority: 'CPCB',
+        license_valid_until: signedInUser.is_authorised ? '2028-12-31' : 'Pending',
+        supported_categories: ['IT_TELECOM', 'SMALL_EQUIPMENT', 'CONSUMER_APPLIANCES'],
+        capacity_tpa: 1500,
+        contact_email: signedInUser.email,
+      };
+    }
     if (activePersona.recyclerId) {
       return (
         platformState.recyclers.find((r) => r.id === activePersona.recyclerId) ?? null
@@ -139,7 +179,63 @@ export default function App() {
       return platformState.recyclers[0] ?? null;
     }
     return platformState.recyclers.find((r) => r.verification_status === 'AUTHORISED') ?? null;
-  }, [activePersona, platformState.recyclers]);
+  }, [signedInUser, activePersona, platformState.recyclers]);
+
+  const buildPersonaForUser = useCallback((user: UnifiedAuthUser): DemoPersona => {
+    const roleLabel =
+      user.role === 'buyer'
+        ? user.is_authorised
+          ? 'Verified Buyer'
+          : 'Pending Buyer'
+        : user.role === 'admin'
+        ? 'Operations'
+        : 'Seller';
+    return {
+      id:
+        user.role === 'seller'
+          ? 'seller'
+          : user.role === 'admin'
+          ? 'admin'
+          : user.is_authorised
+          ? 'buyer_authorised'
+          : 'buyer_unverified',
+      role: user.role,
+      label: `${user.name} (${roleLabel})`,
+      shortLabel: roleLabel,
+      actorName: user.name,
+      organization: user.organization,
+      city: user.city,
+      recyclerId: user.role === 'buyer' ? user.id : undefined,
+      recommendedSection: user.role === 'seller' ? 'intake' : 'lots',
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const user = await getCurrentAuthenticatedUser();
+      if (cancelled) return;
+      if (user) {
+        const nextPersona = buildPersonaForUser(user);
+        setSignedInUser(user);
+        setActivePersona(nextPersona);
+        setActiveSection(nextPersona.recommendedSection);
+      }
+      const hydrated = await hydratePlatformStateFromSupabase(createInitialPlatformState());
+      if (!cancelled) {
+        setPlatformState(hydrated);
+      }
+    })();
+
+    const unsubscribe = subscribeSupabaseAuthChanges(() => {
+      setSignedInUser(null);
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [buildPersonaForUser]);
 
   const auditDevice = useMemo(
     () => platformState.devices.find((d) => d.id === auditDeviceId) ?? null,
@@ -150,36 +246,30 @@ export default function App() {
     setActivePersona(persona);
     setActiveSection(persona.recommendedSection);
     pushToast(
-      `Switched to ${persona.shortLabel}`,
+      `Viewing as ${persona.shortLabel}`,
       `${persona.actorName} · ${persona.organization}`,
       persona.id === 'buyer_unverified' ? 'warning' : 'info'
     );
   };
 
-  const handleUnifiedAuthenticated = (user: UnifiedAuthUser, message: string) => {
-    const matchedBuyer =
-      user.role === 'buyer' ? platformState.recyclers[0] : undefined;
-    const nextPersona: DemoPersona = {
-      id:
-        user.role === 'seller'
-          ? 'seller'
-          : user.role === 'admin'
-          ? 'admin'
-          : 'buyer_authorised',
-      role: user.role,
-      label: `${user.name} (${user.role})`,
-      shortLabel: user.role.charAt(0).toUpperCase() + user.role.slice(1),
-      actorName: user.name,
-      organization: user.organization,
-      city: user.city,
-      recyclerId: matchedBuyer?.id,
-      recommendedSection:
-        user.role === 'seller' ? 'intake' : user.role === 'admin' ? 'lots' : 'lots',
-    };
+  const handleUnifiedAuthenticated = async (user: UnifiedAuthUser, message: string) => {
+    const nextPersona = buildPersonaForUser(user);
+    setSignedInUser(user);
     setActivePersona(nextPersona);
     setActiveSection(nextPersona.recommendedSection);
     setAuthPortalOpen(false);
-    pushToast('Authenticated', message, 'success');
+    pushToast('Signed In', message, 'success');
+    const hydrated = await hydratePlatformStateFromSupabase(platformState);
+    setPlatformState(hydrated);
+  };
+
+  const handleSignOut = async () => {
+    await signOutUnified();
+    setSignedInUser(null);
+    setActivePersona(DEMO_PERSONAS[0]);
+    setActiveSection('dashboard');
+    setPlatformState(createInitialPlatformState());
+    pushToast('Signed Out', 'Switched back to preview mode.', 'info');
   };
 
   const handleRegisterDevice = async (input: {
@@ -222,8 +312,8 @@ export default function App() {
       });
       setPlatformState(nextState);
       pushToast(
-        'Pickup Scheduled (2–3 Day SLA)',
-        'Item queued for Admin hub drop (2–3 days) & 20+ unit lot aggregation.'
+        'Pickup Scheduled (2–3 Business Days)',
+        'Your item is scheduled for doorstep pickup and inspection within 2–3 business days.'
       );
     } catch (err) {
       pushToast('Pickup request failed', (err as Error).message, 'error');
@@ -282,8 +372,8 @@ export default function App() {
       });
       setPlatformState(nextState);
       pushToast(
-        'Binding Offer Accepted',
-        'Lot locked for OTP Handover & Priced PDF Invoice issuance.'
+        'Quote Accepted',
+        'Lot is now ready for pickup code verification and official PDF invoice issuance.'
       );
     } catch (err) {
       pushToast('Offer acceptance failed', (err as Error).message, 'error');
@@ -295,8 +385,8 @@ export default function App() {
       const { nextState, otp } = await initiateHandover(platformState, lotId);
       setPlatformState(nextState);
       pushToast(
-        `Handover OTP Generated: ${otp}`,
-        'Valid for 10 minutes at buyer weighbridge.',
+        `Pickup Verification Code: ${otp}`,
+        'Valid for 10 minutes at the recycler weighbridge.',
         'info'
       );
     } catch (err) {
@@ -412,7 +502,7 @@ export default function App() {
 
   const handleResetDemo = () => {
     setPlatformState(createInitialPlatformState());
-    pushToast('Demo State Reset', 'All Seller items, 20+ unit lots, and invoices restored.', 'info');
+    pushToast('Sample Data Restored', 'All listings, collection lots, and invoices have been reset.', 'info');
   };
 
   if (authPortalOpen) {
@@ -427,8 +517,17 @@ export default function App() {
     );
   }
 
+  const activeNavItem = NAV_ITEMS.find((n) => n.id === activeSection) ?? NAV_ITEMS[0];
+
   return (
     <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:bg-slate-900 focus:text-white focus:rounded-lg focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
+
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -454,7 +553,7 @@ export default function App() {
                   EcoTrace
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  Seller · Admin · Buyer RBAC
+                  Certified E-Waste Exchange
                 </span>
               </div>
             </div>
@@ -505,7 +604,7 @@ export default function App() {
                   </div>
                   {isRecommended && !isActive && (
                     <span className="text-[10px] font-medium text-emerald-400 shrink-0">
-                      Focus
+                      Start Here
                     </span>
                   )}
                 </button>
@@ -516,86 +615,119 @@ export default function App() {
 
         <div className="p-5 border-t border-slate-800 space-y-3">
           <div className="rounded-lg bg-slate-800/70 p-3 text-xs space-y-1">
-            <div className="text-slate-400">Active Role · {activePersona.role.toUpperCase()}</div>
+            <div className="text-slate-400">
+              {isSignedIn ? 'Account' : 'Preview Profile'} · {activePersona.shortLabel}
+            </div>
             <div className="font-semibold text-white truncate">{activePersona.actorName}</div>
             <div className="text-slate-300 truncate">{activePersona.organization}</div>
           </div>
 
           <button
-            onClick={handleResetDemo}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-300 bg-slate-800/60 hover:bg-slate-800 rounded-lg border border-slate-700 transition-colors"
+            type="button"
+            onClick={() => setAuthPortalOpen(true)}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Demo Seed Data</span>
+            <LogIn className="h-3.5 w-3.5" />
+            <span>{isSignedIn ? 'Switch Account' : 'Sign In / Create Account'}</span>
           </button>
+
+          {isSignedIn && (
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out</span>
+            </button>
+          )}
         </div>
       </aside>
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Persistent Top Utility Bar */}
+        {/* Clean Client Top Bar */}
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 lg:px-8 py-3 no-print">
-          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  onClick={() => setMobileMenuOpen(true)}
-                  className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
-                  aria-label="Open navigation menu"
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
+                aria-label="Open navigation menu"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-sm font-semibold text-slate-900 truncate">
+                  {activeNavItem.label}
+                </span>
+                <span
+                  className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
+                    activePersona.id === 'buyer_unverified'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  }`}
                 >
-                  <Menu className="h-5 w-5" />
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  {activePersona.shortLabel}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="client-view-select" className="sr-only">
+                  Switch preview account
+                </label>
+                <select
+                  id="client-view-select"
+                  value={activePersona.id}
+                  onChange={(e) => {
+                    const selected = DEMO_PERSONAS.find((p) => p.id === e.target.value);
+                    if (selected) {
+                      if (isSignedIn) {
+                        void signOutUnified();
+                        setSignedInUser(null);
+                      }
+                      handleSelectPersona(selected);
+                    }
+                  }}
+                  aria-label="Switch preview account"
+                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[180px] sm:max-w-none"
+                >
+                  {DEMO_PERSONAS.map((persona) => (
+                    <option key={persona.id} value={persona.id}>
+                      View as: {persona.label}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleResetDemo}
+                  title="Restore sample listings and lots"
+                  aria-label="Restore sample listings and lots"
+                  className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
                 </button>
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                  <span>RBAC Role Switcher</span>
-                </div>
               </div>
 
               <button
+                type="button"
                 onClick={() => setAuthPortalOpen(true)}
-                className="xl:hidden inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                Login / Register
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 xl:pb-0">
-              {DEMO_PERSONAS.map((persona) => {
-                const active = activePersona.id === persona.id;
-                const isUnverified = persona.id === 'buyer_unverified';
-                return (
-                  <button
-                    key={persona.id}
-                    onClick={() => handleSelectPersona(persona)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? isUnverified
-                          ? 'bg-red-600 text-white border-red-700'
-                          : 'bg-slate-900 text-white border-slate-900'
-                        : isUnverified
-                        ? 'bg-red-50/70 text-red-700 border-red-200 hover:bg-red-100'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {persona.label}
-                  </button>
-                );
-              })}
-
-              <button
-                onClick={() => setAuthPortalOpen(true)}
-                className="hidden xl:inline-flex items-center gap-1.5 px-3.5 py-1.5 ml-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>Login / Register</span>
+                <span>{isSignedIn ? 'Account' : 'Sign In / Register'}</span>
               </button>
             </div>
           </div>
         </header>
 
         {/* Active Section Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
+        <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
           {activeSection === 'dashboard' && (
             <DashboardView
               state={platformState}

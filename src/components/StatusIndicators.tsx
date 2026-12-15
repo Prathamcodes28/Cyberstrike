@@ -57,7 +57,7 @@ export function VerificationBadge({ status }: { status: VerificationStatus }) {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap shrink-0">
         <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-        <span>AUTHORISED</span>
+        <span>Verified Recycler</span>
       </span>
     );
   }
@@ -65,14 +65,14 @@ export function VerificationBadge({ status }: { status: VerificationStatus }) {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0">
         <Clock className="h-3.5 w-3.5 text-amber-600" />
-        <span>PENDING REVIEW</span>
+        <span>Verification Pending</span>
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md bg-red-50 text-red-700 border border-red-200 whitespace-nowrap shrink-0">
       <AlertTriangle className="h-3.5 w-3.5 text-red-600" />
-      <span>UNVERIFIED</span>
+      <span>Unverified</span>
     </span>
   );
 }

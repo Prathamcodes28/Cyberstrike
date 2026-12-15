@@ -59,8 +59,8 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
   const nodes: FlowNodeSpec[] = [
     {
       id: 'gen',
-      label: 'Generators',
-      sublabel: `${totalKg.toFixed(1)} kg Intake`,
+      label: 'Sellers',
+      sublabel: `${totalKg.toFixed(1)} kg Listed`,
       pos: [-5.4, 0.55, 0],
       color: 0x0f172a,
       hex: '#0F172A',
@@ -68,14 +68,14 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
     {
       id: 'lots',
       label: 'Collection Lots',
-      sublabel: `${devices.length} Passports`,
+      sublabel: `${devices.length} Batches`,
       pos: [-1.8, 0.55, 0],
       color: 0x334155,
       hex: '#334155',
     },
     {
       id: 'transit',
-      label: 'Queued / In Transit',
+      label: 'Pickup & Sorting',
       sublabel: `${queuedKg.toFixed(1)} kg`,
       pos: [1.6, 0.55, -1.5],
       color: 0x0284c7,
@@ -83,7 +83,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
     },
     {
       id: 'cpcb',
-      label: 'CPCB Verified',
+      label: 'Verified Recyclers',
       sublabel: `${verifiedKg.toFixed(1)} kg`,
       pos: [1.6, 0.55, 1.3],
       color: 0x10b981,
@@ -91,7 +91,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
     },
     {
       id: 'cu',
-      label: 'Copper & Au PCB',
+      label: 'Copper & Gold',
       sublabel: `${cuAuKg} kg`,
       pos: [5.4, 0.45, -2.0],
       color: 0x059669,
@@ -107,7 +107,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
     },
     {
       id: 'haz',
-      label: 'Hazard Contained',
+      label: 'Safe Disposal',
       sublabel: `${hazardKg} kg`,
       pos: [5.4, 0.45, 0.7],
       color: 0xf59e0b,
@@ -115,7 +115,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
     },
     {
       id: 'poly',
-      label: 'Clean Polymers',
+      label: 'Recycled Plastics',
       sublabel: `${polymerKg} kg`,
       pos: [5.4, 0.45, 2.05],
       color: 0x0ea5e9,
@@ -128,7 +128,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       id: 'c1',
       from: 'gen',
       to: 'lots',
-      label: 'Generators → Collection Lots',
+      label: 'Sellers → Collection Lots',
       kg: totalKg,
       color: 0x334155,
       radius: 0.11,
@@ -137,7 +137,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       id: 'c2',
       from: 'lots',
       to: 'transit',
-      label: 'Lots → Queued / In Transit',
+      label: 'Lots → Pickup & Sorting',
       kg: queuedKg,
       color: 0x0284c7,
       radius: 0.08,
@@ -146,7 +146,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       id: 'c3',
       from: 'lots',
       to: 'cpcb',
-      label: 'Lots → CPCB Authorised Custody',
+      label: 'Lots → Verified Recyclers',
       kg: verifiedKg,
       color: 0x10b981,
       radius: 0.1,
@@ -155,7 +155,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       id: 'c4',
       from: 'cpcb',
       to: 'cu',
-      label: 'Recovered Copper & Precious PCB',
+      label: 'Recovered Copper & Gold',
       kg: cuAuKg,
       color: 0x059669,
       radius: 0.065,
@@ -173,7 +173,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       id: 'c6',
       from: 'cpcb',
       to: 'haz',
-      label: 'Neutralized Li-ion & Lead Glass',
+      label: 'Safely Treated Batteries & Glass',
       kg: hazardKg,
       color: 0xf59e0b,
       radius: 0.055,
@@ -182,7 +182,7 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       id: 'c7',
       from: 'cpcb',
       to: 'poly',
-      label: 'Granulated Clean Polymers',
+      label: 'Recycled Clean Plastics',
       kg: polymerKg,
       color: 0x0ea5e9,
       radius: 0.048,
@@ -505,14 +505,30 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
 
   if (webglError) {
     return (
-      <div className="bg-[#0F172A] text-white rounded-xl p-6 text-center">
-        3D Chain-of-Custody Flow requires WebGL support.
+      <div
+        role="region"
+        aria-label="Live recycling and custody flow summary"
+        className="bg-[#0F172A] text-white rounded-xl p-6 space-y-4"
+      >
+        <div className="text-sm font-bold">Live Recycling &amp; Custody Flow</div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
+          {nodes.map((n) => (
+            <div key={n.id} className="p-3 rounded-lg bg-slate-800/80 border border-slate-700">
+              <div className="text-xs font-semibold text-white">{n.label}</div>
+              <div className="text-xs text-emerald-400 font-mono mt-0.5">{n.sublabel}</div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-[430px] rounded-xl overflow-hidden border border-slate-800 bg-[#0F172A] select-none">
+    <div
+      role="region"
+      aria-label="Interactive recycling and material recovery flow"
+      className="relative w-full h-[430px] rounded-xl overflow-hidden border border-slate-800 bg-[#0F172A] select-none"
+    >
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Projected Floating Node Labels */}
@@ -536,9 +552,9 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       {/* Top Overlay Header */}
       <div className="absolute top-3.5 left-3.5 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
         <div className="px-3.5 py-2 rounded-lg bg-slate-900/90 border border-slate-700/80 text-white">
-          <div className="text-xs font-bold">3D Chain-of-Custody &amp; Material Flow Network</div>
-          <div className="text-[11px] text-slate-300">
-            Drag to orbit · Scroll to zoom · Hover conduits to inspect mass routing
+          <div className="text-xs font-bold">Live Recycling &amp; Custody Flow</div>
+          <div className="text-xs text-slate-300">
+            Drag to rotate · Scroll to zoom · Hover any path to see material volume
           </div>
         </div>
         {hoveredItem && (
@@ -551,10 +567,11 @@ export function ThreeCustodyFlow3D({ devices }: { devices: DeviceRecord[] }) {
       <button
         type="button"
         onClick={() => resetRef.current?.()}
+        aria-label="Reset flow view"
         className="absolute top-3.5 right-3.5 z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-medium"
       >
         <RotateCcw className="h-3.5 w-3.5" />
-        Reset Camera
+        Reset View
       </button>
     </div>
   );
@@ -937,14 +954,34 @@ export function ThreeAnalyticsGraphs({
 
   if (webglError) {
     return (
-      <div className="bg-white border border-slate-200 rounded-xl p-6 text-center">
-        3D Analytics Graph requires WebGL support.
+      <div
+        role="region"
+        aria-label="Recovery and diversion breakdown"
+        className="bg-white border border-slate-200 rounded-xl p-6 space-y-4"
+      >
+        <div className="text-sm font-bold text-slate-900">E-Waste Volume by Category</div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {categoryTotals.map((item) => (
+            <div key={item.category} className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="text-xs font-semibold text-slate-800">
+                {CATEGORY_SHORT_LABELS[item.category]}
+              </div>
+              <div className="text-sm font-mono font-bold text-emerald-700 mt-0.5">
+                {item.weight.toFixed(1)} kg ({item.pct}%)
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="relative w-full h-[430px] rounded-xl overflow-hidden border border-slate-200 bg-[#F8FAFC] select-none">
+    <div
+      role="region"
+      aria-label="Interactive recovery and diversion analytics"
+      className="relative w-full h-[430px] rounded-xl overflow-hidden border border-slate-200 bg-[#F8FAFC] select-none"
+    >
       <div ref={mountRef} className="w-full h-full" />
 
       {/* Projected Value Labels */}
@@ -976,7 +1013,7 @@ export function ThreeAnalyticsGraphs({
               >
                 <div className="text-[10px] font-semibold text-slate-800">{m.label}</div>
                 <div className="text-[10px] font-mono font-bold text-emerald-700 tabular-nums">
-                  {m.formal}% Formal
+                  {m.formal}% Certified
                 </div>
               </div>
             ))}
@@ -987,11 +1024,11 @@ export function ThreeAnalyticsGraphs({
         <div className="px-3.5 py-2 rounded-lg bg-slate-900/90 text-white border border-slate-700/70">
           <div className="text-xs font-bold">
             {chartMode === 'categories'
-              ? '3D E-Waste Stream Mass Pillars'
-              : '3D Formal vs. Informal Diversion Graph'}
+              ? 'E-Waste Volume by Category'
+              : 'Certified vs. Informal Recycling Trend'}
           </div>
-          <div className="text-[11px] text-slate-300">
-            Drag to orbit 3D graph · Hover any bar for exact telemetry
+          <div className="text-xs text-slate-300">
+            Drag to rotate · Hover any bar for exact figures
           </div>
         </div>
         {hoveredBar && (
@@ -1003,9 +1040,14 @@ export function ThreeAnalyticsGraphs({
 
       {/* Top Right Mode Switcher + Reset */}
       <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-2">
-        <div className="flex items-center gap-1 bg-slate-900/90 p-1 rounded-lg border border-slate-700/70">
+        <div
+          role="group"
+          aria-label="Chart view"
+          className="flex items-center gap-1 bg-slate-900/90 p-1 rounded-lg border border-slate-700/70"
+        >
           <button
             type="button"
+            aria-pressed={chartMode === 'categories'}
             onClick={() => setChartMode('categories')}
             className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
               chartMode === 'categories'
@@ -1013,10 +1055,11 @@ export function ThreeAnalyticsGraphs({
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            3D Category Mass
+            By Category
           </button>
           <button
             type="button"
+            aria-pressed={chartMode === 'trend'}
             onClick={() => setChartMode('trend')}
             className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
               chartMode === 'trend'
@@ -1024,7 +1067,7 @@ export function ThreeAnalyticsGraphs({
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            3D Diversion Trend
+            Monthly Trend
           </button>
         </div>
 
@@ -1032,8 +1075,8 @@ export function ThreeAnalyticsGraphs({
           type="button"
           onClick={() => resetRef.current?.()}
           className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 text-slate-200 border border-slate-700/70"
-          title="Reset 3D graph camera"
-          aria-label="Reset 3D graph camera"
+          title="Reset chart view"
+          aria-label="Reset chart view"
         >
           <RotateCcw className="h-3.5 w-3.5" />
         </button>

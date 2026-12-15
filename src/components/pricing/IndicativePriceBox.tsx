@@ -100,7 +100,7 @@ export function IndicativePriceBox({
       {/* Live Formula Breakdown */}
       <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2">
         <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-600 tabular-nums">
-          <span>Formula</span>
+          <span>Breakdown</span>
           <span>
             {formatINR(calculation.benchmark.rate_per_unit)}/{unitLabel} × {effectiveQty}{' '}
             {unitLabel} × {calculation.multiplier}x
@@ -109,7 +109,7 @@ export function IndicativePriceBox({
 
         <div className="flex items-baseline justify-between gap-2 pt-1.5 border-t border-slate-100">
           <span className="text-[11px] font-semibold text-slate-600">
-            Indicative Estimate (Subject to Physical Inspection)
+            Estimated Payout (Finalized on Inspection)
           </span>
           <span className="text-lg font-mono font-bold text-slate-900 tabular-nums">
             {formatINR(calculation.indicative_price)}

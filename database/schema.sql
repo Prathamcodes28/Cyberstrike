@@ -1,8 +1,15 @@
 -- EcoTrace RBAC & E-Waste Lifecycle Schema (Supabase PostgreSQL)
 -- Roles: 'seller' | 'admin' | 'buyer'
+-- Applied to Supabase project: E-waste manager (kxqsoeyyvpcgaselqbln)
 
 create extension if not exists "pgcrypto";
 
+-- Non-exposed schema for internal RLS security-definer helpers and auth triggers
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+grant usage on schema private to authenticated;
+
+-- 1. User profiles linked 1:1 with auth.users
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   full_name text not null,
@@ -15,6 +22,7 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+-- 2. Reference CPCB/MPCB benchmark rates
 create table if not exists public.price_benchmarks (
   id text primary key,
   category text not null unique,
@@ -24,6 +32,7 @@ create table if not exists public.price_benchmarks (
   last_updated_at timestamptz not null default now()
 );
 
+-- 3. Aggregated 20+ unit collection lots for buyer marketplace
 create table if not exists public.collection_lots (
   id text primary key,
   lot_code text not null unique,
@@ -53,10 +62,11 @@ create table if not exists public.collection_lots (
   constraint lot_min_20_units_for_marketplace check (status = 'OPEN' or total_units >= 20)
 );
 
+-- 4. Individual e-waste device / batch records
 create table if not exists public.ewaste_items (
   id text primary key,
   tracking_code text not null unique,
-  seller_id uuid references public.profiles(id),
+  seller_id uuid references public.profiles(id) default auth.uid(),
   seller_name text not null,
   name text not null,
   brand_model text not null,
@@ -82,14 +92,16 @@ create table if not exists public.ewaste_items (
   drop_sla_days text not null default '2-3 business days',
   status text not null default 'REGISTERED',
   location text not null,
-  lot_id text references public.collection_lots(id),
+  lot_id text references public.collection_lots(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
+-- 5. Official CPCB/MPCB Form-6 handover certificates
 create table if not exists public.handover_certificates (
   certificate_id text primary key,
   lot_code text not null,
   issued_at timestamptz not null default now(),
+  issued_by uuid references public.profiles(id) default auth.uid(),
   collector_name text not null,
   collector_location text not null,
   recycler_name text not null,
@@ -104,19 +116,311 @@ create table if not exists public.handover_certificates (
   company_cost_inr numeric(12, 2),
   buyer_invoice_inr numeric(12, 2),
   devices_count integer not null,
+  total_units integer,
+  deduction_reason text check (deduction_reason in ('WEIGHT_DISCREPANCY', 'MISSING_COMPONENTS', 'HAZARDOUS_DAMAGE', 'NONE')),
   tracking_codes text[] not null default '{}',
   otp_verified boolean not null default true
 );
 
+-- Indexes for RLS predicates and foreign keys
+create index if not exists profiles_role_auth_idx on public.profiles (role, is_authorised);
+create index if not exists collection_lots_buyer_id_idx on public.collection_lots (buyer_id);
+create index if not exists collection_lots_status_idx on public.collection_lots (status);
+create index if not exists ewaste_items_seller_id_idx on public.ewaste_items (seller_id);
+create index if not exists ewaste_items_lot_id_idx on public.ewaste_items (lot_id);
+create index if not exists ewaste_items_status_idx on public.ewaste_items (status);
+create index if not exists handover_certificates_lot_code_idx on public.handover_certificates (lot_code);
+create index if not exists handover_certificates_issued_by_idx on public.handover_certificates (issued_by);
+
+-- Helper functions in private schema (never exposed via PostgREST)
+create or replace function private.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and role = 'admin'
+  );
+$$;
+
+create or replace function private.is_authorised_buyer()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = (select auth.uid())
+      and role = 'buyer'
+      and is_authorised = true
+  );
+$$;
+
+create or replace function private.can_update_own_profile(
+  target_id uuid,
+  new_role text,
+  new_is_authorised boolean
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where id = target_id
+      and id = (select auth.uid())
+      and role = new_role
+      and is_authorised = new_is_authorised
+  );
+$$;
+
+revoke all on function private.is_admin() from public, anon, authenticated;
+revoke all on function private.is_authorised_buyer() from public, anon, authenticated;
+revoke all on function private.can_update_own_profile(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function private.is_admin() to authenticated;
+grant execute on function private.is_authorised_buyer() to authenticated;
+grant execute on function private.can_update_own_profile(uuid, text, boolean) to authenticated;
+
+-- Auto-provision profile row when a new auth user signs up
+create or replace function private.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  meta jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+  requested_role text := meta->>'role';
+  safe_role text;
+begin
+  safe_role := case
+    when requested_role in ('seller', 'buyer') then requested_role
+    else 'seller'
+  end;
+
+  insert into public.profiles (
+    id,
+    full_name,
+    email,
+    organization,
+    city,
+    role,
+    is_authorised,
+    license_number
+  )
+  values (
+    new.id,
+    coalesce(nullif(trim(meta->>'full_name'), ''), split_part(coalesce(new.email, 'user@ecotrace.in'), '@', 1)),
+    coalesce(new.email, new.id::text || '@users.local'),
+    coalesce(nullif(trim(meta->>'organization'), ''), 'EcoTrace Partner'),
+    coalesce(nullif(trim(meta->>'city'), ''), 'Mumbai, MH'),
+    safe_role,
+    false,
+    nullif(trim(meta->>'license_number'), '')
+  )
+  on conflict (id) do update set
+    full_name = excluded.full_name,
+    email = excluded.email,
+    organization = excluded.organization,
+    city = excluded.city,
+    license_number = coalesce(excluded.license_number, public.profiles.license_number);
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function private.handle_new_user();
+
+-- Explicit least-privilege table grants for Data API roles
+revoke all on table public.profiles from anon;
+revoke all on table public.collection_lots from anon;
+revoke all on table public.ewaste_items from anon;
+revoke all on table public.handover_certificates from anon;
+revoke all on table public.price_benchmarks from anon;
+
+grant select on table public.price_benchmarks to anon, authenticated;
+grant insert, update, delete on table public.price_benchmarks to authenticated;
+grant all on table public.price_benchmarks to service_role;
+
+grant select, insert, update, delete on table public.profiles to authenticated, service_role;
+grant select, insert, update, delete on table public.collection_lots to authenticated, service_role;
+grant select, insert, update, delete on table public.ewaste_items to authenticated, service_role;
+grant select, insert, update, delete on table public.handover_certificates to authenticated, service_role;
+
+-- Enable Row Level Security on every exposed table
 alter table public.profiles enable row level security;
 alter table public.price_benchmarks enable row level security;
-alter table public.ewaste_items enable row level security;
 alter table public.collection_lots enable row level security;
+alter table public.ewaste_items enable row level security;
 alter table public.handover_certificates enable row level security;
 
--- Read access for authenticated users
-create policy "benchmarks_read_all" on public.price_benchmarks for select using (true);
-create policy "profiles_read_own_or_admin" on public.profiles for select using (auth.uid() = id or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
-create policy "items_seller_admin_buyer" on public.ewaste_items for select using (true);
-create policy "lots_read_min_20_or_admin" on public.collection_lots for select using (total_units >= 20 or exists (select 1 from public.profiles p where p.id = auth.uid() and p.role = 'admin'));
-create policy "certs_read_all" on public.handover_certificates for select using (true);
+-- profiles RLS policies
+create policy "profiles_select_own_or_admin"
+  on public.profiles for select
+  to authenticated
+  using ((select auth.uid()) = id or (select private.is_admin()));
+
+create policy "profiles_insert_own"
+  on public.profiles for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = id
+    and role in ('seller', 'buyer')
+    and is_authorised = false
+  );
+
+create policy "profiles_update_own_or_admin"
+  on public.profiles for update
+  to authenticated
+  using ((select auth.uid()) = id or (select private.is_admin()))
+  with check (
+    (select private.is_admin())
+    or private.can_update_own_profile(id, role, is_authorised)
+  );
+
+create policy "profiles_delete_admin"
+  on public.profiles for delete
+  to authenticated
+  using ((select private.is_admin()));
+
+-- price_benchmarks RLS policies
+create policy "benchmarks_select_public"
+  on public.price_benchmarks for select
+  to anon, authenticated
+  using (true);
+
+create policy "benchmarks_insert_admin"
+  on public.price_benchmarks for insert
+  to authenticated
+  with check ((select private.is_admin()));
+
+create policy "benchmarks_update_admin"
+  on public.price_benchmarks for update
+  to authenticated
+  using ((select private.is_admin()))
+  with check ((select private.is_admin()));
+
+create policy "benchmarks_delete_admin"
+  on public.price_benchmarks for delete
+  to authenticated
+  using ((select private.is_admin()));
+
+-- collection_lots RLS policies
+create policy "lots_select_marketplace_or_admin"
+  on public.collection_lots for select
+  to authenticated
+  using (total_units >= 20 or (select private.is_admin()));
+
+create policy "lots_insert_admin"
+  on public.collection_lots for insert
+  to authenticated
+  with check ((select private.is_admin()));
+
+create policy "lots_update_admin_or_authorised_buyer"
+  on public.collection_lots for update
+  to authenticated
+  using (
+    (select private.is_admin())
+    or (
+      (select private.is_authorised_buyer())
+      and total_units >= 20
+      and (buyer_id is null or buyer_id = (select auth.uid()))
+    )
+  )
+  with check (
+    (select private.is_admin())
+    or (
+      (select private.is_authorised_buyer())
+      and total_units >= 20
+      and (buyer_id is null or buyer_id = (select auth.uid()))
+    )
+  );
+
+create policy "lots_delete_admin"
+  on public.collection_lots for delete
+  to authenticated
+  using ((select private.is_admin()));
+
+-- ewaste_items RLS policies
+create policy "items_select_owner_admin_or_lot_buyer"
+  on public.ewaste_items for select
+  to authenticated
+  using (
+    seller_id = (select auth.uid())
+    or (select private.is_admin())
+    or ((select private.is_authorised_buyer()) and lot_id is not null)
+  );
+
+create policy "items_insert_owner_or_admin"
+  on public.ewaste_items for insert
+  to authenticated
+  with check (
+    seller_id = (select auth.uid())
+    or (select private.is_admin())
+  );
+
+create policy "items_update_owner_or_admin"
+  on public.ewaste_items for update
+  to authenticated
+  using (seller_id = (select auth.uid()) or (select private.is_admin()))
+  with check (seller_id = (select auth.uid()) or (select private.is_admin()));
+
+create policy "items_delete_owner_draft_or_admin"
+  on public.ewaste_items for delete
+  to authenticated
+  using (
+    (select private.is_admin())
+    or (seller_id = (select auth.uid()) and status = 'REGISTERED')
+  );
+
+-- handover_certificates RLS policies
+create policy "certs_select_parties_admin_or_buyer"
+  on public.handover_certificates for select
+  to authenticated
+  using (
+    issued_by = (select auth.uid())
+    or (select private.is_admin())
+    or (select private.is_authorised_buyer())
+    or exists (
+      select 1
+      from public.ewaste_items ei
+      where ei.tracking_code = any(handover_certificates.tracking_codes)
+        and ei.seller_id = (select auth.uid())
+    )
+  );
+
+create policy "certs_insert_admin_or_authorised_buyer"
+  on public.handover_certificates for insert
+  to authenticated
+  with check (
+    (select private.is_admin())
+    or (
+      (select private.is_authorised_buyer())
+      and (issued_by is null or issued_by = (select auth.uid()))
+    )
+  );
+
+create policy "certs_update_admin"
+  on public.handover_certificates for update
+  to authenticated
+  using ((select private.is_admin()))
+  with check ((select private.is_admin()));
+
+create policy "certs_delete_admin"
+  on public.handover_certificates for delete
+  to authenticated
+  using ((select private.is_admin()));

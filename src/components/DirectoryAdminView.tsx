@@ -60,21 +60,22 @@ export function DirectoryAdminView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Recycler Directory &amp; Admin Audit
+            Verified Recyclers &amp; Compliance Directory
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            CPCB / SPCB verification registry · Toggle filter to inspect unverified operators
+            CPCB &amp; SPCB licensed recycling facilities eligible to bid on bulk lots and receive custody
           </p>
         </div>
 
         {isAdmin ? (
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            Admin Controls Active
+            Compliance Approval Active
           </span>
         ) : (
-          <span className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg">
-            Select Admin in top bar to approve or revoke
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50/60 border border-emerald-200 rounded-lg">
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            Verified CPCB Registry
           </span>
         )}
       </div>
@@ -94,7 +95,7 @@ export function DirectoryAdminView({
             }`}
           >
             <ShieldCheck className="h-4 w-4" />
-            <span>Authorised Only: {authorisedOnly ? 'ON' : 'OFF'}</span>
+            <span>Verified Only: {authorisedOnly ? 'On' : 'Off'}</span>
           </button>
 
           <span className="text-xs font-mono text-slate-500 tabular-nums">
@@ -108,7 +109,8 @@ export function DirectoryAdminView({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search facility, city, license..."
+            placeholder="Search facility, city, or license..."
+            aria-label="Search recycling facilities"
             className="pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 w-full md:w-64"
           />
         </div>
@@ -173,7 +175,7 @@ export function DirectoryAdminView({
                   {isUnverified && (
                     <div className="px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-center gap-2">
                       <ShieldAlert className="h-4 w-4 text-red-600 shrink-0" />
-                      <span>Blocked from bidding &amp; custody handovers.</span>
+                      <span>Pending license verification — bidding &amp; handovers paused.</span>
                     </div>
                   )}
 

@@ -20,7 +20,7 @@ import type {
   NavSectionId,
   RecyclerFacility,
 } from '../types/ewaste';
-import { CATEGORY_SHORT_LABELS, formatINR } from '../utils/deviceGraphics';
+import { CATEGORY_SHORT_LABELS, LOT_STATUS_LABELS, formatINR } from '../utils/deviceGraphics';
 import { downloadHandoverCertificatePdf } from '../utils/pdfCertificate';
 import { VerificationBadge } from './StatusIndicators';
 import { BenchmarkRateStrip } from './pricing/BenchmarkRateStrip';
@@ -169,10 +169,10 @@ export function HandoverTerminalView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Handover Verification &amp; Priced Invoices
+            Handover Verification &amp; Invoices
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            4-digit OTP custody transfer · Weighbridge mass audit · Downloadable priced Form-6 PDF invoice
+            4-digit pickup verification · Certified weighbridge check · Downloadable Form-6 PDF invoices
           </p>
         </div>
         {activeRecycler && (
@@ -193,8 +193,7 @@ export function HandoverTerminalView({
             <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
             <div>
               <h2 className="text-sm font-bold text-red-900">
-                Buyer Unverified: Lot offer submission and custody handovers are locked until
-                CPCB/SPCB license verification is approved by an Admin
+                Verification Required: Bidding and custody handovers unlock once your CPCB/SPCB license is approved
               </h2>
               <p className="text-xs font-mono text-red-700 mt-1">
                 {activeRecycler.name} · {activeRecycler.verification_status} ·{' '}
@@ -220,8 +219,8 @@ export function HandoverTerminalView({
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
         <div className="grid grid-cols-3 gap-3 text-xs">
           {[
-            { num: 1, title: 'Offer Locked' },
-            { num: 2, title: 'OTP Generated' },
+            { num: 1, title: 'Quote Accepted' },
+            { num: 2, title: 'Pickup Code Ready' },
             { num: 3, title: 'Weighed & Invoiced' },
           ].map((step) => {
             const done = custodyStep >= step.num;
@@ -259,7 +258,7 @@ export function HandoverTerminalView({
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
               >
-                {lot.lot_code} · {lot.total_units}u · {lot.status.replaceAll('_', ' ')}
+                {lot.lot_code} · {lot.total_units} units · {LOT_STATUS_LABELS[lot.status] ?? lot.status.replaceAll('_', ' ')}
               </button>
             ))}
           </div>
@@ -294,8 +293,8 @@ export function HandoverTerminalView({
                 </h2>
                 <p className="text-xs text-slate-500">{selectedLot.title}</p>
               </div>
-              <span className="px-2.5 py-1 text-xs font-mono font-semibold bg-slate-100 border border-slate-200 rounded text-slate-800">
-                {selectedLot.status.replaceAll('_', ' ')}
+              <span className="px-2.5 py-1 text-xs font-medium bg-slate-100 border border-slate-200 rounded text-slate-800">
+                {LOT_STATUS_LABELS[selectedLot.status] ?? selectedLot.status.replaceAll('_', ' ')}
               </span>
             </div>
 
@@ -312,8 +311,8 @@ export function HandoverTerminalView({
                   {formatINR(acceptedOffer?.total_offer_inr ?? selectedLot.buyer_lot_price)}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-[11px] text-slate-500">
-                <span>Includes Logistics &amp; Testing Cost</span>
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Pickup, Sorting &amp; Quality Handling</span>
                 <span className="font-mono tabular-nums">
                   +{formatINR(selectedLot.company_cost_inr)}
                 </span>
@@ -340,7 +339,7 @@ export function HandoverTerminalView({
                     <div className="flex items-center justify-between text-xs text-slate-300">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
                         <KeyRound className="h-3.5 w-3.5" />
-                        4-Digit Handover OTP
+                        Pickup Verification Code (4-Digit OTP)
                       </span>
                       <span className="font-mono tabular-nums text-amber-300">
                         {formatTimer(selectedLot.otp_expires_at, nowMs)}
@@ -358,7 +357,7 @@ export function HandoverTerminalView({
                 >
                   <KeyRound className="h-4 w-4" />
                   <span>
-                    {selectedLot.handover_otp ? 'Regenerate Handover OTP' : 'Initiate Handover'}
+                    {selectedLot.handover_otp ? 'Generate New Pickup Code' : 'Generate Pickup Code'}
                   </span>
                 </button>
               </div>
@@ -382,7 +381,7 @@ export function HandoverTerminalView({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-white border border-emerald-300 rounded-lg hover:bg-emerald-100"
                       >
                         <FileText className="h-3.5 w-3.5" />
-                        Invoice Modal
+                        View Invoice
                       </button>
                       <button
                         onClick={() => downloadHandoverCertificatePdf(cert)}
@@ -403,7 +402,7 @@ export function HandoverTerminalView({
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-slate-900">
-                  Weighbridge OTP Confirmation
+                  Weighbridge Pickup Verification
                 </h2>
                 {isUnverifiedBuyer ? (
                   <Lock className="h-4 w-4 text-red-500" />
@@ -415,11 +414,13 @@ export function HandoverTerminalView({
               <form onSubmit={handleConfirmSubmit} className="space-y-3.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      4-Digit OTP
+                    <label htmlFor="handover-otp-input" className="block text-xs font-medium text-slate-700 mb-1">
+                      Pickup Verification Code (4 digits)
                     </label>
                     <input
+                      id="handover-otp-input"
                       type="text"
+                      inputMode="numeric"
                       maxLength={4}
                       required
                       disabled={
@@ -432,12 +433,13 @@ export function HandoverTerminalView({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Actual Mass (kg)
+                    <label htmlFor="handover-weight-input" className="block text-xs font-medium text-slate-700 mb-1">
+                      Verified Scale Weight (kg)
                     </label>
                     <div className="relative">
                       <Scale className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
+                        id="handover-weight-input"
                         type="number"
                         step="0.1"
                         min="0.1"
@@ -465,7 +467,7 @@ export function HandoverTerminalView({
                     className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
                   >
                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                    <span>Confirm Handover &amp; Issue Priced PDF</span>
+                    <span>Confirm Handover &amp; Generate PDF Invoice</span>
                   </button>
 
                   {selectedLot.status === 'HANDED_OVER' && activeRecycler && !isUnverifiedBuyer && (
@@ -485,7 +487,7 @@ export function HandoverTerminalView({
             {openLots.length > 0 && (
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                 <h2 className="text-sm font-bold text-slate-900">
-                  Submit Binding Buyer Quote on Open 20+ Unit Lot
+                  Submit a Quote for Open Bulk Lots
                 </h2>
                 {openLots.map((lot) => {
                   const previewTotal = Math.max(
@@ -509,22 +511,32 @@ export function HandoverTerminalView({
                       </div>
 
                       <div className="grid grid-cols-2 gap-3">
-                        <input
-                          type="number"
-                          min="1"
-                          required
-                          disabled={Boolean(isUnverifiedBuyer) || !activeRecycler}
-                          value={offerRate}
-                          onChange={(e) => setOfferRate(e.target.value)}
-                          placeholder="INR/kg"
-                          className="px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
-                        />
+                        <div>
+                          <label htmlFor={`quote-rate-${lot.id}`} className="sr-only">
+                            Quote rate per kg in INR
+                          </label>
+                          <input
+                            id={`quote-rate-${lot.id}`}
+                            type="number"
+                            min="1"
+                            required
+                            disabled={Boolean(isUnverifiedBuyer) || !activeRecycler}
+                            value={offerRate}
+                            onChange={(e) => setOfferRate(e.target.value)}
+                            placeholder="₹ per kg"
+                            className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg disabled:bg-slate-100"
+                          />
+                        </div>
                         <div className="px-3 py-1.5 text-sm font-mono font-bold text-emerald-700 bg-white border border-slate-200 rounded-lg tabular-nums">
                           {formatINR(previewTotal)}
                         </div>
                       </div>
 
+                      <label htmlFor={`quote-notes-${lot.id}`} className="sr-only">
+                        Quote terms and pickup notes
+                      </label>
                       <input
+                        id={`quote-notes-${lot.id}`}
                         type="text"
                         disabled={Boolean(isUnverifiedBuyer) || !activeRecycler}
                         value={offerNotes}
@@ -539,7 +551,7 @@ export function HandoverTerminalView({
                       >
                         <Send className="h-3.5 w-3.5" />
                         <span>
-                          {isUnverifiedBuyer ? 'Locked — Unverified Buyer' : 'Submit Binding Offer'}
+                          {isUnverifiedBuyer ? 'Verification Required to Bid' : 'Submit Binding Offer'}
                         </span>
                       </button>
                     </form>

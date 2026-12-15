@@ -20,7 +20,7 @@ import {
   DEDUCTION_REASON_LABELS,
   GRADE_LABELS,
 } from '../../services/pricingModule';
-import { formatINR } from '../../utils/deviceGraphics';
+import { DUAL_OFFER_STATUS_LABELS, formatINR } from '../../utils/deviceGraphics';
 
 function isSafeImageSrc(url: string | null | undefined): url is string {
   if (!url) return false;
@@ -164,14 +164,14 @@ export function DualOfferHandoverPanel({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
         <div>
           <h2 className="text-base font-bold text-slate-900">
-            Dual-Offer Settlement &amp; Inspection Verification · {lot.lot_code} ({lot.total_units} units)
+            Inspection &amp; Final Price Settlement · {lot.lot_code} ({lot.total_units} units)
           </h2>
           <p className="text-xs text-slate-500">
-            Formula: Benchmark_Rate × Declared_Qty × Condition_Grade_Multiplier · Indicative price is never overwritten
+            Final offer reflects verified weighbridge weight &amp; physical condition while preserving your original estimate
           </p>
         </div>
         <span
-          className={`px-2.5 py-1 text-xs font-mono font-semibold rounded border w-fit ${
+          className={`px-2.5 py-1 text-xs font-medium rounded border w-fit ${
             lot.offer_status === 'CONFIRMED_ACCEPTED'
               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
               : lot.offer_status === 'CONFIRMED_PENDING_APPROVAL'
@@ -179,7 +179,7 @@ export function DualOfferHandoverPanel({
               : 'bg-slate-100 text-slate-700 border-slate-200'
           }`}
         >
-          {(lot.offer_status ?? 'INDICATIVE_ONLY').replaceAll('_', ' ')}
+          {DUAL_OFFER_STATUS_LABELS[lot.offer_status ?? 'INDICATIVE_ONLY']}
         </span>
       </div>
 
@@ -188,7 +188,7 @@ export function DualOfferHandoverPanel({
         <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">
-              Buyer / QC View · Post-Inspection Confirmed Offer
+              Recycler Inspection · Post-Inspection Confirmed Offer
             </h3>
             {isRecyclerAuthorised ? (
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
@@ -207,7 +207,7 @@ export function DualOfferHandoverPanel({
             <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-red-600 shrink-0" />
               <span>
-                Only authorised buyers (`is_authorised === true`) may submit a confirmed offer.
+                Only CPCB/SPCB-authorised recyclers may submit a confirmed offer.
               </span>
             </div>
           )}
@@ -347,12 +347,12 @@ export function DualOfferHandoverPanel({
               className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors"
             >
               {!isRecyclerAuthorised
-                ? 'Locked — Unverified Buyer'
+                ? 'Verification Required to Submit Offer'
                 : submitting
                 ? 'Submitting Confirmed Offer...'
                 : canSubmitOffer
                 ? 'Submit Confirmed Post-Inspection Offer'
-                : 'Submit Confirmed Offer (Admin / Buyer Action)'}
+                : 'Submit Confirmed Offer'}
             </button>
           </form>
         </div>
@@ -361,10 +361,10 @@ export function DualOfferHandoverPanel({
         <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">
-              Admin / Seller View · Dual-Offer Invoice Preview
+              Price Comparison · Original Estimate vs. Confirmed Offer
             </h3>
-            <span className="text-[11px] font-mono text-slate-500">
-              Grade: {lot.condition_grade ?? 'GRADE_A'}
+            <span className="text-xs font-medium text-slate-500">
+              {GRADE_LABELS[lot.condition_grade ?? 'GRADE_A']}
             </span>
           </div>
 
@@ -412,8 +412,8 @@ export function DualOfferHandoverPanel({
               <div className="text-lg font-mono font-bold text-emerald-400 tabular-nums">
                 {formatINR(lot.buyer_lot_price)}
               </div>
-              <div className="text-[10px] font-mono text-slate-400 tabular-nums">
-                +{formatINR(lot.company_cost_inr)} Ops
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                +{formatINR(lot.company_cost_inr)} Handling &amp; QC
               </div>
             </div>
           </div>
@@ -449,7 +449,7 @@ export function DualOfferHandoverPanel({
           {lot.offer_status === 'CONFIRMED_ACCEPTED' ? (
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-xs font-semibold text-emerald-900">
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>Confirmed Offer Accepted · Locked indicative price preserved</span>
+              <span>Confirmed Offer Accepted · Original estimate preserved for reference</span>
             </div>
           ) : (
             <button

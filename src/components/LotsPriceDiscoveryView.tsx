@@ -15,7 +15,7 @@ import type {
   EwastePlatformState,
   NavSectionId,
 } from '../types/ewaste';
-import { CATEGORY_SHORT_LABELS, formatINR } from '../utils/deviceGraphics';
+import { CATEGORY_SHORT_LABELS, LOT_STATUS_LABELS, formatINR } from '../utils/deviceGraphics';
 import { VerificationBadge } from './StatusIndicators';
 
 function formatCountdown(isoDate: string, nowMs: number): string {
@@ -117,10 +117,10 @@ export function LotsPriceDiscoveryView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Bulk Collection Lots (Min {MIN_UNITS_PER_LOT} Units) &amp; Buyer Marketplace
+            Bulk E-Waste Marketplace
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Hidden logistics (2–3d pickup + 2–3d drop) · Minimum {MIN_UNITS_PER_LOT} items per lot · Buyer price includes processing &amp; handling overhead
+            Verified bulk lots (minimum {MIN_UNITS_PER_LOT} units per lot) · Pricing includes pickup, sorting &amp; quality inspection
           </p>
         </div>
         <button
@@ -131,15 +131,16 @@ export function LotsPriceDiscoveryView({
         </button>
       </div>
 
-      {/* Admin Lot Builder (Minimum 20 Units Enforced) */}
+      {/* Operations Lot Consolidation Queue (Only shown for Operations) */}
+      {persona.role === 'admin' && (
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Admin Lot Builder ({pickupRequestedDevices.length} Batches in 2–3d Pickup/Drop Queue)
+              Lot Consolidation Queue ({pickupRequestedDevices.length} batches awaiting grouping)
             </h2>
             <p className="text-xs text-slate-500">
-              Buyers cannot buy 1 or 2 individual items — select batches totaling at least {MIN_UNITS_PER_LOT} units to publish a Buyer Lot
+              Group seller pickups totaling at least {MIN_UNITS_PER_LOT} units to publish a verified lot for recycler bidding
             </p>
           </div>
 
@@ -163,8 +164,8 @@ export function LotsPriceDiscoveryView({
                 {isCreatingLot
                   ? 'Publishing...'
                   : meetsMinLotUnits
-                  ? 'Publish 20+ Unit Buyer Lot'
-                  : `Need ${Math.max(0, MIN_UNITS_PER_LOT - selectedUnits)} More Units`}
+                  ? 'Publish Verified Bulk Lot'
+                  : `Select ${Math.max(0, MIN_UNITS_PER_LOT - selectedUnits)} More Units`}
               </span>
             </button>
           </div>
@@ -174,13 +175,13 @@ export function LotsPriceDiscoveryView({
           type="text"
           value={customLotTitle}
           onChange={(e) => setCustomLotTitle(e.target.value)}
-          placeholder="Optional Buyer Lot Title (e.g. Q4 Enterprise ThinkPad & Monitor Bulk Lot)"
+          placeholder="Optional lot title (e.g. Q4 Enterprise ThinkPad & Monitor Bulk Lot)"
           className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
         />
 
         {pickupRequestedDevices.length === 0 ? (
           <div className="p-5 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
-            Queue is empty. Request pickup on registered items in Seller Intake to assemble a 20+ unit lot.
+            No pending pickups in the queue. New seller pickup requests will appear here for lot grouping.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -227,16 +228,17 @@ export function LotsPriceDiscoveryView({
           </div>
         )}
       </section>
+      )}
 
       {/* Buyer Bulk Lot Marketplace Cards (Minimum 20 Units) */}
       <section className="space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
             <PackageCheck className="h-4 w-4 text-emerald-600" />
-            Buyer Bulk Lot Catalog ({marketplaceLots.length} Published Lots · Min {MIN_UNITS_PER_LOT} Units)
+            Available Bulk Lots ({marketplaceLots.length} verified lots · {MIN_UNITS_PER_LOT}+ units)
           </h2>
           <span className="text-xs text-slate-500">
-            Displays Title, Images, Buyer Lot Price (incl. company logistics/QC), and Hardware Specifications
+            Includes hardware specs, inspection photos, and all-inclusive lot pricing
           </span>
         </div>
 
@@ -260,8 +262,8 @@ export function LotsPriceDiscoveryView({
                     </div>
                     <h3 className="text-sm font-bold text-slate-900 mt-0.5">{lot.title}</h3>
                   </div>
-                  <span className="px-2 py-0.5 text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 rounded shrink-0">
-                    {lot.status.replaceAll('_', ' ')}
+                  <span className="px-2 py-0.5 text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 rounded shrink-0">
+                    {LOT_STATUS_LABELS[lot.status] ?? lot.status.replaceAll('_', ' ')}
                   </span>
                 </div>
 
@@ -287,7 +289,7 @@ export function LotsPriceDiscoveryView({
                 <div className="flex items-end justify-between gap-2 pt-2 border-t border-slate-100">
                   <div>
                     <div className="text-[10px] font-semibold text-slate-500">
-                      Buyer Lot Price (incl. logistics &amp; QC)
+                      All-Inclusive Lot Price
                     </div>
                     <div className="text-lg font-mono font-bold text-emerald-700 tabular-nums">
                       {formatINR(lot.buyer_lot_price)}
@@ -295,8 +297,8 @@ export function LotsPriceDiscoveryView({
                   </div>
                   {persona.role !== 'buyer' && (
                     <div className="text-right text-[11px] font-mono text-slate-500 tabular-nums">
-                      <div>Seller Base: {formatINR(lot.indicative_price ?? 0)}</div>
-                      <div>Ops Cost: +{formatINR(lot.company_cost_inr)}</div>
+                      <div>Seller Payout: {formatINR(lot.indicative_price ?? 0)}</div>
+                      <div>Handling &amp; QC: +{formatINR(lot.company_cost_inr)}</div>
                     </div>
                   )}
                 </div>
@@ -337,10 +339,10 @@ export function LotsPriceDiscoveryView({
           <div className="px-5 py-4 bg-slate-50 border-b border-slate-200">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold bg-sky-100 text-sky-900 border border-sky-200 rounded">
               <BookOpen className="h-3 w-3" />
-              INDICATIVE BENCHMARK (NON-BINDING)
+              MARKET REFERENCE RATES
             </span>
             <h2 className="text-base font-bold text-slate-900 mt-1.5">
-              Published Reference Rates
+              Indicative Material Benchmarks
             </h2>
           </div>
 
@@ -367,7 +369,7 @@ export function LotsPriceDiscoveryView({
                         ₹{bm.min_rate_inr_kg}–₹{bm.max_rate_inr_kg}
                       </div>
                       <div className="text-[11px] font-mono text-slate-500">
-                        {bm.unit} (Med ₹{bm.median_rate_inr_kg})
+                        {bm.unit} (Avg ₹{bm.median_rate_inr_kg})
                       </div>
                     </div>
                   </div>
@@ -394,7 +396,7 @@ export function LotsPriceDiscoveryView({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-600 text-white rounded">
                 <ShieldCheck className="h-3 w-3" />
-                BINDING LOT OFFER · AUTHORISED BUYER
+                VERIFIED RECYCLER OFFERS
               </span>
               {activeLot && (
                 <span className="font-mono text-xs font-semibold text-slate-700">
@@ -412,16 +414,16 @@ export function LotsPriceDiscoveryView({
               <div className="p-3 rounded-lg bg-red-50 border border-red-200 flex items-center gap-2 text-xs text-red-800">
                 <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
                 <span>
-                  Unverified buyers are blocked from bidding on bulk lots.
+                  Your CPCB/SPCB license verification is pending. Once approved, you can bid on bulk lots.
                 </span>
               </div>
             )}
 
             {!activeLot ? (
-              <p className="text-sm text-slate-500">Select or publish a 20+ unit lot.</p>
+              <p className="text-sm text-slate-500">Select an available bulk lot to view quotes.</p>
             ) : lotOffers.length === 0 ? (
               <div className="p-6 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
-                No quotes yet for {activeLot.lot_code}. Switch to Authorised Buyer in Handover &amp; Invoices to submit a binding offer.
+                No quotes submitted yet for {activeLot.lot_code}. Verified recyclers can submit a binding offer in Handover &amp; Invoices.
               </div>
             ) : (
               lotOffers.map((offer) => {
