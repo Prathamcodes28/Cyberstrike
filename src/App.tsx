@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   acceptConfirmedOffer,
+  acceptDualOfferForLot,
   analyzeDevicePhoto,
   confirmHandover,
   createCollectionLot,
@@ -24,10 +25,14 @@ import {
   registerDevice,
   requestPickup,
   submitConfirmedOffer,
+  submitDualOfferForLot,
   updateRecyclerVerification,
 } from './services/ewasteApi';
+import type { UnifiedAuthUser } from './services/supabaseClient';
 import type {
   AppRole,
+  ConditionGrade,
+  DeductionReason,
   DemoPersona,
   DeviceCategory,
   DeviceRecord,
@@ -37,6 +42,7 @@ import type {
   RecyclerFacility,
   VerificationStatus,
 } from './types/ewaste';
+import { AuthPortal } from './components/AuthPortal';
 import { DashboardView } from './components/DashboardView';
 import { IntakeView } from './components/IntakeView';
 import { LotsPriceDiscoveryView } from './components/LotsPriceDiscoveryView';
@@ -44,7 +50,6 @@ import { HandoverTerminalView } from './components/HandoverTerminalView';
 import { DirectoryAdminView } from './components/DirectoryAdminView';
 import {
   AuditTrailDrawer,
-  AuthModal,
   HandoverCertificateModal,
   ToastContainer,
   type ToastMessage,
@@ -62,37 +67,37 @@ const NAV_ITEMS: NavItem[] = [
   {
     id: 'dashboard',
     label: 'Impact Dashboard',
-    stage: 'Overview',
+    stage: 'Overview & 3D',
     icon: LayoutDashboard,
-    relevantRoles: ['generator', 'collector', 'recycler', 'admin'],
+    relevantRoles: ['seller', 'admin', 'buyer'],
   },
   {
     id: 'intake',
-    label: 'AI Device Intake',
-    stage: 'Model 1 · Intake',
+    label: 'Seller Intake & AI',
+    stage: '1. Seller · Specs',
     icon: Camera,
-    relevantRoles: ['generator'],
+    relevantRoles: ['seller'],
   },
   {
     id: 'lots',
-    label: 'Lots & Price Discovery',
-    stage: 'Model 2 · Market',
+    label: 'Lots & Buyer Market',
+    stage: '2. Admin · 3. Buyer',
     icon: Package,
-    relevantRoles: ['collector'],
+    relevantRoles: ['admin', 'buyer'],
   },
   {
     id: 'handover',
-    label: 'Handover Terminal',
-    stage: 'Model 3 · Custody',
+    label: 'Handover & Invoices',
+    stage: 'OTP · Priced PDF',
     icon: ArrowRightLeft,
-    relevantRoles: ['collector', 'recycler'],
+    relevantRoles: ['admin', 'buyer', 'seller'],
   },
   {
     id: 'directory',
-    label: 'Recycler Directory',
-    stage: 'CPCB Audit',
+    label: 'Buyer Compliance',
+    stage: 'Admin Audit',
     icon: Building2,
-    relevantRoles: ['admin', 'collector', 'generator', 'recycler'],
+    relevantRoles: ['admin', 'buyer', 'seller'],
   },
 ];
 
@@ -102,11 +107,11 @@ export default function App() {
   );
   const [activePersona, setActivePersona] = useState<DemoPersona>(DEMO_PERSONAS[0]);
   const [activeSection, setActiveSection] = useState<NavSectionId>('dashboard');
+  const [authPortalOpen, setAuthPortalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [auditDeviceId, setAuditDeviceId] = useState<string | null>(null);
   const [activeCertificate, setActiveCertificate] = useState<HandoverCertificate | null>(null);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const pushToast = useCallback(
@@ -130,7 +135,7 @@ export default function App() {
         platformState.recyclers.find((r) => r.id === activePersona.recyclerId) ?? null
       );
     }
-    if (activePersona.role === 'recycler') {
+    if (activePersona.role === 'buyer') {
       return platformState.recyclers[0] ?? null;
     }
     return platformState.recyclers.find((r) => r.verification_status === 'AUTHORISED') ?? null;
@@ -147,57 +152,52 @@ export default function App() {
     pushToast(
       `Switched to ${persona.shortLabel}`,
       `${persona.actorName} · ${persona.organization}`,
-      persona.id === 'recycler_unverified' ? 'warning' : 'info'
+      persona.id === 'buyer_unverified' ? 'warning' : 'info'
     );
   };
 
-  const handleAuthSignIn = (payload: {
-    name: string;
-    email: string;
-    role: AppRole;
-    organization: string;
-  }) => {
-    const matchedRecycler =
-      payload.role === 'recycler' ? platformState.recyclers[0] : undefined;
-    const customPersona: DemoPersona = {
+  const handleUnifiedAuthenticated = (user: UnifiedAuthUser, message: string) => {
+    const matchedBuyer =
+      user.role === 'buyer' ? platformState.recyclers[0] : undefined;
+    const nextPersona: DemoPersona = {
       id:
-        payload.role === 'generator'
-          ? 'generator'
-          : payload.role === 'collector'
-          ? 'collector'
-          : payload.role === 'admin'
+        user.role === 'seller'
+          ? 'seller'
+          : user.role === 'admin'
           ? 'admin'
-          : 'recycler_authorised',
-      role: payload.role,
-      label: `${payload.name} (${payload.role})`,
-      shortLabel: payload.role.charAt(0).toUpperCase() + payload.role.slice(1),
-      actorName: payload.name,
-      organization: payload.organization,
-      city: 'Mumbai, MH',
-      recyclerId: matchedRecycler?.id,
+          : 'buyer_authorised',
+      role: user.role,
+      label: `${user.name} (${user.role})`,
+      shortLabel: user.role.charAt(0).toUpperCase() + user.role.slice(1),
+      actorName: user.name,
+      organization: user.organization,
+      city: user.city,
+      recyclerId: matchedBuyer?.id,
       recommendedSection:
-        payload.role === 'generator'
-          ? 'intake'
-          : payload.role === 'collector'
-          ? 'lots'
-          : payload.role === 'recycler'
-          ? 'handover'
-          : 'directory',
+        user.role === 'seller' ? 'intake' : user.role === 'admin' ? 'lots' : 'lots',
     };
-    setActivePersona(customPersona);
-    setActiveSection(customPersona.recommendedSection);
-    pushToast('Signed in via EcoTrace Auth', `${payload.email} (${payload.role})`, 'success');
+    setActivePersona(nextPersona);
+    setActiveSection(nextPersona.recommendedSection);
+    setAuthPortalOpen(false);
+    pushToast('Authenticated', message, 'success');
   };
 
   const handleRegisterDevice = async (input: {
     name: string;
     brand_model: string;
     category: DeviceCategory;
+    unit_count: number;
     estimated_weight_kg: number;
+    specifications: string;
     hazard_flags: string[];
     photo_url: string;
     location: string;
     ai_confidence?: number;
+    recyclability_score?: number;
+    gemini_summary?: string;
+    condition_grade?: ConditionGrade;
+    indicative_price?: number;
+    company_cost_inr?: number;
   }) => {
     try {
       const { nextState, device } = await registerDevice(platformState, input, {
@@ -207,7 +207,7 @@ export default function App() {
       setPlatformState(nextState);
       pushToast(
         `Registered ${device.tracking_code}`,
-        `${device.name} (${device.estimated_weight_kg.toFixed(1)} kg) added to passport ledger.`
+        `${device.unit_count} unit(s) · Est ₹${(device.indicative_price ?? 0).toFixed(0)} locked.`
       );
     } catch (err) {
       pushToast('Registration failed', (err as Error).message, 'error');
@@ -221,26 +221,34 @@ export default function App() {
         role: activePersona.role,
       });
       setPlatformState(nextState);
-      pushToast('Pickup Requested', 'Device is now queued in Collector Lot Builder.');
+      pushToast(
+        'Pickup Scheduled (2–3 Day SLA)',
+        'Item queued for Admin hub drop (2–3 days) & 20+ unit lot aggregation.'
+      );
     } catch (err) {
       pushToast('Pickup request failed', (err as Error).message, 'error');
     }
   };
 
-  const handleCreateLot = async (deviceIds: string[]) => {
+  const handleCreateLot = async (deviceIds: string[], customTitle?: string) => {
     try {
-      const { nextState, lot } = await createCollectionLot(platformState, deviceIds, {
-        name: activePersona.actorName,
-        organization: activePersona.organization,
-        city: activePersona.city,
-      });
+      const { nextState, lot } = await createCollectionLot(
+        platformState,
+        deviceIds,
+        {
+          name: activePersona.actorName,
+          organization: activePersona.organization,
+          city: activePersona.city,
+        },
+        customTitle
+      );
       setPlatformState(nextState);
       pushToast(
-        `Created ${lot.lot_code}`,
-        `${lot.device_ids.length} devices consolidated (${lot.total_estimated_weight_kg.toFixed(1)} kg).`
+        `Published ${lot.lot_code} (${lot.total_units} Units)`,
+        `Buyer Lot Price ₹${lot.buyer_lot_price.toFixed(0)} live in Buyer Marketplace.`
       );
     } catch (err) {
-      pushToast('Could not create lot', (err as Error).message, 'error');
+      pushToast('Lot Minimum Enforcement', (err as Error).message, 'error');
     }
   };
 
@@ -258,8 +266,8 @@ export default function App() {
       );
       setPlatformState(nextState);
       pushToast(
-        `Confirmed Offer Submitted`,
-        `Binding ₹${offer.rate_per_kg_inr}/kg quote posted for ${offer.lot_code}.`
+        `Binding Buyer Offer Submitted`,
+        `Quote ₹${offer.total_offer_inr.toLocaleString('en-IN')} posted for ${offer.lot_code}.`
       );
     } catch (err) {
       pushToast('Offer Blocked', (err as Error).message, 'error');
@@ -275,7 +283,7 @@ export default function App() {
       setPlatformState(nextState);
       pushToast(
         'Binding Offer Accepted',
-        'Devices marked Picked Up. Ready for OTP Handover Terminal.'
+        'Lot locked for OTP Handover & Priced PDF Invoice issuance.'
       );
     } catch (err) {
       pushToast('Offer acceptance failed', (err as Error).message, 'error');
@@ -288,7 +296,7 @@ export default function App() {
       setPlatformState(nextState);
       pushToast(
         `Handover OTP Generated: ${otp}`,
-        'Valid for 10 minutes at recycler weighbridge.',
+        'Valid for 10 minutes at buyer weighbridge.',
         'info'
       );
     } catch (err) {
@@ -315,7 +323,7 @@ export default function App() {
       setActiveCertificate(certificate);
       pushToast(
         'Custody Handover Verified',
-        `Issued ${certificate.certificate_id} for ${certificate.lot_code}.`
+        `Issued priced invoice ${certificate.certificate_id} for ${certificate.lot_code}.`
       );
     } catch (err) {
       pushToast('Handover verification failed', (err as Error).message, 'error');
@@ -340,6 +348,46 @@ export default function App() {
     }
   };
 
+  const handleSubmitDualOffer = async (
+    lotId: string,
+    payload: {
+      verified_quantity: number;
+      verified_grade: ConditionGrade;
+      deduction_reason: DeductionReason | null;
+      deduction_proof_url: string | null;
+    },
+    recycler: RecyclerFacility | null
+  ) => {
+    try {
+      const { nextState, lot } = await submitDualOfferForLot(
+        platformState,
+        lotId,
+        payload,
+        recycler
+      );
+      setPlatformState(nextState);
+      pushToast(
+        'Confirmed Post-Inspection Offer Posted',
+        `${lot.lot_code}: ₹${(lot.confirmed_price ?? 0).toFixed(0)} awaiting approval.`
+      );
+    } catch (err) {
+      pushToast('Confirmed Offer Blocked', (err as Error).message, 'error');
+    }
+  };
+
+  const handleAcceptDualOffer = async (lotId: string) => {
+    try {
+      const { nextState, lot } = await acceptDualOfferForLot(platformState, lotId);
+      setPlatformState(nextState);
+      pushToast(
+        'Confirmed Offer Accepted',
+        `${lot.lot_code} settled at ₹${(lot.confirmed_price ?? 0).toFixed(0)} (locked indicative ₹${(lot.indicative_price ?? 0).toFixed(0)} preserved).`
+      );
+    } catch (err) {
+      pushToast('Accept offer failed', (err as Error).message, 'error');
+    }
+  };
+
   const handleUpdateVerification = async (
     recyclerId: string,
     status: VerificationStatus
@@ -353,8 +401,8 @@ export default function App() {
       );
       setPlatformState(nextState);
       pushToast(
-        `Compliance Status Updated`,
-        `Facility set to ${status} across directory and bidding terminals.`,
+        'Compliance Status Updated',
+        `Buyer set to ${status} across marketplace and handover terminals.`,
         status === 'AUTHORISED' ? 'success' : 'warning'
       );
     } catch (err) {
@@ -364,8 +412,20 @@ export default function App() {
 
   const handleResetDemo = () => {
     setPlatformState(createInitialPlatformState());
-    pushToast('Demo State Reset', 'All devices, lots, offers, and licenses restored.', 'info');
+    pushToast('Demo State Reset', 'All Seller items, 20+ unit lots, and invoices restored.', 'info');
   };
+
+  if (authPortalOpen) {
+    return (
+      <>
+        <AuthPortal
+          onAuthenticated={handleUnifiedAuthenticated}
+          onClose={() => setAuthPortalOpen(false)}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900">
@@ -394,7 +454,7 @@ export default function App() {
                   EcoTrace
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  E-Waste Command Center
+                  Seller · Admin · Buyer RBAC
                 </span>
               </div>
             </div>
@@ -445,7 +505,7 @@ export default function App() {
                   </div>
                   {isRecommended && !isActive && (
                     <span className="text-[10px] font-medium text-emerald-400 shrink-0">
-                      Role Focus
+                      Focus
                     </span>
                   )}
                 </button>
@@ -456,7 +516,7 @@ export default function App() {
 
         <div className="p-5 border-t border-slate-800 space-y-3">
           <div className="rounded-lg bg-slate-800/70 p-3 text-xs space-y-1">
-            <div className="text-slate-400">Active Identity</div>
+            <div className="text-slate-400">Active Role · {activePersona.role.toUpperCase()}</div>
             <div className="font-semibold text-white truncate">{activePersona.actorName}</div>
             <div className="text-slate-300 truncate">{activePersona.organization}</div>
           </div>
@@ -473,7 +533,7 @@ export default function App() {
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Persistent Top "Hackathon Pitch Mode" Bar */}
+        {/* Persistent Top Utility Bar */}
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 lg:px-8 py-3 no-print">
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             <div className="flex items-center justify-between gap-3">
@@ -487,23 +547,23 @@ export default function App() {
                 </button>
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0">
                   <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                  <span>Demo Role Switcher</span>
+                  <span>RBAC Role Switcher</span>
                 </div>
               </div>
 
               <button
-                onClick={() => setAuthModalOpen(true)}
-                className="xl:hidden inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
+                onClick={() => setAuthPortalOpen(true)}
+                className="xl:hidden inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap shrink-0"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                Sign In
+                Login / Register
               </button>
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 xl:pb-0">
               {DEMO_PERSONAS.map((persona) => {
                 const active = activePersona.id === persona.id;
-                const isUnverified = persona.id === 'recycler_unverified';
+                const isUnverified = persona.id === 'buyer_unverified';
                 return (
                   <button
                     key={persona.id}
@@ -524,11 +584,11 @@ export default function App() {
               })}
 
               <button
-                onClick={() => setAuthModalOpen(true)}
+                onClick={() => setAuthPortalOpen(true)}
                 className="hidden xl:inline-flex items-center gap-1.5 px-3.5 py-1.5 ml-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                <span>Auth / Sign In</span>
+                <span>Login / Register</span>
               </button>
             </div>
           </div>
@@ -547,6 +607,7 @@ export default function App() {
           {activeSection === 'intake' && (
             <IntakeView
               devices={platformState.devices}
+              priceBenchmarks={platformState.priceBenchmarks}
               persona={activePersona}
               onAnalyzePhoto={analyzeDevicePhoto}
               onRegisterDevice={handleRegisterDevice}
@@ -571,6 +632,8 @@ export default function App() {
               persona={activePersona}
               activeRecycler={activeRecycler}
               onSubmitOffer={handleSubmitOffer}
+              onSubmitDualConfirmedOffer={handleSubmitDualOffer}
+              onAcceptDualConfirmedOffer={handleAcceptDualOffer}
               onInitiateHandover={handleInitiateHandover}
               onConfirmHandover={handleConfirmHandover}
               onMarkRecycled={handleMarkRecycled}
@@ -599,12 +662,6 @@ export default function App() {
       <HandoverCertificateModal
         certificate={activeCertificate}
         onClose={() => setActiveCertificate(null)}
-      />
-
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onSignIn={handleAuthSignIn}
       />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />

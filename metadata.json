@@ -1,5 +1,6 @@
 {
   "name": "Cyberstrike",
   "description": "Static web application imported from Prathamcodes28/Cyberstrike",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
