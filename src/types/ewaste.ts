@@ -1,4 +1,4 @@
-export type AppRole = 'generator' | 'collector' | 'recycler' | 'admin';
+export type AppRole = 'seller' | 'admin' | 'buyer';
 
 export type DeviceCategory =
   | 'IT_TELECOM'
@@ -35,11 +35,10 @@ export type NavSectionId =
   | 'directory';
 
 export type DemoPersonaId =
-  | 'generator'
-  | 'collector'
-  | 'recycler_authorised'
-  | 'recycler_unverified'
-  | 'admin';
+  | 'seller'
+  | 'admin'
+  | 'buyer_authorised'
+  | 'buyer_unverified';
 
 export interface DemoPersona {
   id: DemoPersonaId;
@@ -53,14 +52,39 @@ export interface DemoPersona {
   recommendedSection: NavSectionId;
 }
 
+export type ConditionGrade = 'GRADE_A' | 'GRADE_B' | 'GRADE_C';
+
+export type DeductionReason =
+  | 'WEIGHT_DISCREPANCY'
+  | 'MISSING_COMPONENTS'
+  | 'HAZARDOUS_DAMAGE'
+  | 'NONE';
+
+export type DualOfferStatus =
+  | 'INDICATIVE_ONLY'
+  | 'CONFIRMED_PENDING_APPROVAL'
+  | 'CONFIRMED_ACCEPTED';
+
+export interface PriceBenchmark {
+  id: string;
+  category: DeviceCategory | string;
+  unit: 'per_kg' | 'per_unit';
+  rate_per_unit: number;
+  source_name: string;
+  last_updated_at: string;
+  is_stale?: boolean;
+}
+
 export interface DeviceRecord {
   id: string;
   tracking_code: string;
   name: string;
   brand_model: string;
   category: DeviceCategory;
+  unit_count: number;
   estimated_weight_kg: number;
   actual_weight_kg?: number;
+  specifications: string;
   hazard_flags: string[];
   photo_url: string;
   status: DeviceStatus;
@@ -70,6 +94,19 @@ export interface DeviceRecord {
   lot_code?: string;
   created_at: string;
   ai_confidence?: number;
+  recyclability_score?: number;
+  gemini_summary?: string;
+  pickup_sla?: string;
+  drop_sla?: string;
+  condition_grade?: ConditionGrade;
+  indicative_price?: number;
+  confirmed_price?: number | null;
+  company_cost_inr?: number;
+  buyer_price_inr?: number;
+  verified_quantity?: number | null;
+  deduction_reason?: DeductionReason | null;
+  deduction_proof_url?: string | null;
+  offer_status?: DualOfferStatus;
 }
 
 export interface LifecycleEvent {
@@ -88,12 +125,16 @@ export interface LifecycleEvent {
 export interface CollectionLot {
   id: string;
   lot_code: string;
+  title: string;
   collector_name: string;
   collector_location: string;
   primary_category: DeviceCategory;
   device_ids: string[];
+  total_units: number;
   total_estimated_weight_kg: number;
   total_actual_weight_kg?: number;
+  specifications_summary: string;
+  images: string[];
   status: LotStatus;
   handover_otp?: string;
   otp_expires_at?: string;
@@ -101,6 +142,16 @@ export interface CollectionLot {
   recycler_id?: string;
   created_at: string;
   handover_completed_at?: string;
+  condition_grade?: ConditionGrade;
+  indicative_price?: number;
+  confirmed_price?: number | null;
+  company_cost_inr: number;
+  buyer_lot_price: number;
+  verified_quantity?: number | null;
+  verified_grade?: ConditionGrade | null;
+  deduction_reason?: DeductionReason | null;
+  deduction_proof_url?: string | null;
+  offer_status?: DualOfferStatus;
 }
 
 export interface IndicativeBenchmark {
@@ -138,6 +189,7 @@ export interface RecyclerFacility {
   state: string;
   address: string;
   verification_status: VerificationStatus;
+  is_authorised: boolean;
   license_number: string;
   issuing_authority: 'CPCB' | 'MPCB' | 'GPCB';
   license_valid_until: string;
@@ -160,17 +212,32 @@ export interface HandoverCertificate {
   variance_kg: number;
   variance_pct: number;
   devices_count: number;
+  total_units?: number;
   tracking_codes: string[];
   otp_verified: boolean;
+  indicative_price_inr?: number;
+  confirmed_price_inr?: number | null;
+  company_cost_inr?: number;
+  buyer_invoice_inr?: number | null;
+  deduction_reason?: DeductionReason | null;
 }
 
 export interface PhotoAnalysisResult {
   suggested_category: DeviceCategory;
   estimated_weight_kg: number;
+  condition_grade?: ConditionGrade;
+  recyclability_score?: number;
   hazard_flags: string[];
   confidence: number;
   detected_label: string;
   suggested_brand_model: string;
+  estimated_company_cost_inr?: number;
+  indicative_price?: number;
+  buyer_estimated_price_inr?: number;
+  benchmark_rate?: number;
+  multiplier?: number;
+  analysis_summary?: string;
+  model_used?: string;
 }
 
 export interface EwastePlatformState {
@@ -178,6 +245,7 @@ export interface EwastePlatformState {
   lifecycleEvents: LifecycleEvent[];
   lots: CollectionLot[];
   benchmarks: IndicativeBenchmark[];
+  priceBenchmarks: PriceBenchmark[];
   offers: ConfirmedOffer[];
   recyclers: RecyclerFacility[];
   certificates: HandoverCertificate[];

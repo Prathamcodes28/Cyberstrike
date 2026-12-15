@@ -74,7 +74,7 @@ export const SAMPLE_DEVICE_PHOTOS = {
       <rect x="124" y="128" width="54" height="16" rx="3" fill="#059669" opacity="0.3" stroke="#10B981" stroke-width="1.5"/>
       <path d="M68 176 L332 176 L354 202 L46 202 Z" fill="#CBD5E1" stroke="#64748B" stroke-width="2"/>
       <rect x="166" y="188" width="68" height="8" rx="2" fill="#94A3B8"/>
-      <text x="200" y="236" text-anchor="middle" font-family="monospace" font-size="12" fill="#475569">ENTERPRISE LAPTOP · LI-ION 58Wh</text>
+      <text x="200" y="236" text-anchor="middle" font-family="monospace" font-size="12" fill="#475569">LAPTOP · LI-ION 58Wh</text>
     </svg>
   `),
   lithium_ups: encodeSvg(`
@@ -113,7 +113,7 @@ export const SAMPLE_DEVICE_PHOTOS = {
       <circle cx="116" cy="86" r="4" fill="#10B981"/>
       <circle cx="116" cy="126" r="4" fill="#10B981"/>
       <circle cx="116" cy="166" r="4" fill="#F59E0B"/>
-      <text x="200" y="234" text-anchor="middle" font-family="monospace" font-size="12" fill="#475569">ENTERPRISE RACK SWITCH · 2U</text>
+      <text x="200" y="234" text-anchor="middle" font-family="monospace" font-size="12" fill="#475569">RACK SWITCH · 2U</text>
     </svg>
   `),
   lab_analyzer: encodeSvg(`
@@ -140,7 +140,7 @@ export interface PresetDeviceOption {
 export const SAMPLE_PRESETS: PresetDeviceOption[] = [
   {
     id: 'enterprise_laptop',
-    title: 'Enterprise Laptop',
+    title: 'Laptop',
     subtitle: 'Dell Latitude 5430 · IT Fleet',
     photoUrl: SAMPLE_DEVICE_PHOTOS.enterprise_laptop,
     brandModel: 'Dell Latitude 5430',
