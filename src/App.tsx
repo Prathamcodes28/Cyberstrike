@@ -213,6 +213,17 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    if (typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const authError =
+        searchParams.get('error_description') || hashParams.get('error_description');
+      if (authError) {
+        pushToast('Authentication Notice', authError.replace(/\+/g, ' '), 'error');
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
+
     (async () => {
       const user = await getCurrentAuthenticatedUser();
       if (cancelled) return;
@@ -240,6 +251,9 @@ export default function App() {
         void hydratePlatformStateFromSupabase(createInitialPlatformState()).then((hydrated) => {
           setPlatformState(hydrated);
         });
+        if (typeof window !== 'undefined' && window.location.search.includes('code=')) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
       }
     );
 
@@ -247,7 +261,7 @@ export default function App() {
       cancelled = true;
       unsubscribe();
     };
-  }, [buildPersonaForUser]);
+  }, [buildPersonaForUser, pushToast]);
 
   const auditDevice = useMemo(
     () => platformState.devices.find((d) => d.id === auditDeviceId) ?? null,

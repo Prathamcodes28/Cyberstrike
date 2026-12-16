@@ -15,7 +15,9 @@ import {
 import type { AppRole } from '../types/ewaste';
 import {
   isSupabaseConfigured,
+  resendVerificationEmail,
   signInUnified,
+  signInWithGoogleOAuth,
   signUpUnified,
   type UnifiedAuthUser,
 } from '../services/supabaseClient';
@@ -66,6 +68,9 @@ export function AuthPortal({
   const [showPassword, setShowPassword] = useState(false);
   const [localAccounts, setLocalAccounts] = useState<Record<string, UnifiedAuthUser>>({});
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
+  const [needsConfirmationEmail, setNeedsConfirmationEmail] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -75,8 +80,43 @@ export function AuthPortal({
     setPage(nextPage);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setNeedsConfirmationEmail(null);
     if (nextPage === 'register' && role === 'admin') {
       setRole('seller');
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setNeedsConfirmationEmail(null);
+    setGoogleBusy(true);
+    try {
+      await signInWithGoogleOAuth();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to start Google sign-in.'
+      );
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    if (!needsConfirmationEmail) return;
+    setResendingEmail(true);
+    setErrorMsg(null);
+    try {
+      await resendVerificationEmail(needsConfirmationEmail);
+      setSuccessMsg(
+        `Verification email resent to ${needsConfirmationEmail}. Check your inbox and spam folder.`
+      );
+      setNeedsConfirmationEmail(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Could not resend verification email.'
+      );
+    } finally {
+      setResendingEmail(false);
     }
   };
 
@@ -84,6 +124,7 @@ export function AuthPortal({
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+    setNeedsConfirmationEmail(null);
     setBusy(true);
     try {
       const normalizedEmail = email.trim().toLowerCase();
@@ -108,9 +149,12 @@ export function AuthPortal({
         `Welcome back, ${resolvedUser.name} (${roleLabel})`
       );
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to sign in. Please check your credentials.'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Unable to sign in. Please check your credentials.';
+      if (/confirm/i.test(msg) && email.trim()) {
+        setNeedsConfirmationEmail(email.trim().toLowerCase());
+      }
+      setErrorMsg(msg);
     } finally {
       setBusy(false);
     }
@@ -235,9 +279,21 @@ export function AuthPortal({
             )}
 
             {errorMsg && (
-              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+                {needsConfirmationEmail && (
+                  <button
+                    type="button"
+                    disabled={resendingEmail}
+                    onClick={handleResendConfirmation}
+                    className="ml-6 text-xs font-semibold text-red-900 underline hover:text-red-700 disabled:opacity-50"
+                  >
+                    {resendingEmail ? 'Resending verification email...' : 'Resend verification email'}
+                  </button>
+                )}
               </div>
             )}
 
@@ -245,6 +301,47 @@ export function AuthPortal({
               <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span>{successMsg}</span>
+              </div>
+            )}
+
+            {isSupabaseConfigured && (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={googleBusy || busy}
+                  className="w-full py-2.5 px-4 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2.5"
+                >
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                    />
+                  </svg>
+                  <span>
+                    {googleBusy ? 'Redirecting to Google...' : 'Continue with Google'}
+                  </span>
+                </button>
+
+                <div className="relative flex items-center">
+                  <div className="flex-grow border-t border-slate-200" />
+                  <span className="mx-3 text-[11px] font-medium text-slate-400">
+                    or continue with email
+                  </span>
+                  <div className="flex-grow border-t border-slate-200" />
+                </div>
               </div>
             )}
 

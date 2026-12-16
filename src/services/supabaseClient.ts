@@ -15,10 +15,15 @@ import type {
   RecyclerFacility,
 } from '../types/ewaste';
 
-const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const rawSupabaseUrl = (
+  import.meta.env.VITE_SUPABASE_URL ||
+  import.meta.env.NEXT_PUBLIC_SUPABASE_URL
+) as string | undefined;
 const supabaseAnonKey = (
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-  import.meta.env.VITE_SUPABASE_ANON_KEY
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  import.meta.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  import.meta.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 ) as string | undefined;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -89,6 +94,7 @@ async function resolveAuthUserFromSupabase(
         id: authUser.id,
         full_name:
           meta.full_name ||
+          meta.name ||
           (authUser.email ? authUser.email.split('@')[0] : 'EcoTrace Partner'),
         email: authUser.email,
         organization: meta.organization || 'EcoTrace Partner',
@@ -119,6 +125,7 @@ async function resolveAuthUserFromSupabase(
     name:
       profile?.full_name ||
       meta.full_name ||
+      meta.name ||
       (authUser.email ? authUser.email.split('@')[0] : 'EcoTrace Partner'),
     email: profile?.email || authUser.email || '',
     organization: profile?.organization || meta.organization || 'EcoTrace Partner',
@@ -175,6 +182,7 @@ export async function signUpUnified(payload: {
       email: payload.email,
       password: payload.password,
       options: {
+        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
         data: {
           full_name: payload.name,
           organization: payload.organization,
@@ -292,6 +300,44 @@ export async function signOutUnified(): Promise<void> {
     } catch {
       // Ignore signout errors
     }
+  }
+}
+
+export async function signInWithGoogleOAuth(): Promise<void> {
+  if (!supabase) {
+    throw new Error(
+      'Supabase is not configured in this build. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to use Google Sign-In.'
+    );
+  }
+  const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      queryParams: {
+        prompt: 'select_account',
+      },
+    },
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function resendVerificationEmail(email: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured in this build.');
+  }
+  const emailRedirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email,
+    options: {
+      emailRedirectTo,
+    },
+  });
+  if (error) {
+    throw new Error(error.message);
   }
 }
 
