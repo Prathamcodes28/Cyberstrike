@@ -223,6 +223,17 @@ export function AuthPortal({
               </button>
             </div>
 
+            {!isSupabaseConfigured && (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Local Demo Mode:</strong> <code>VITE_SUPABASE_URL</code> /{' '}
+                  <code>VITE_SUPABASE_ANON_KEY</code> are not configured in this build. Accounts
+                  created here stay in browser memory only and will not appear in Supabase.
+                </span>
+              </div>
+            )}
+
             {errorMsg && (
               <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />

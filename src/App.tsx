@@ -579,7 +579,10 @@ export default function App() {
           </div>
 
           <nav className="space-y-1.5" aria-label="Primary Workspace Sections">
-            {NAV_ITEMS.map((item) => {
+            {(isSignedIn
+              ? NAV_ITEMS.filter((item) => item.relevantRoles.includes(activePersona.role))
+              : NAV_ITEMS
+            ).map((item) => {
               const Icon = item.icon;
               const isActive = activeSection === item.id;
               const isRecommended = item.id === activePersona.recommendedSection;
@@ -699,52 +702,66 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
-              <div className="flex items-center gap-1.5">
-                <label htmlFor="client-view-select" className="sr-only">
-                  Switch preview account
-                </label>
-                <select
-                  id="client-view-select"
-                  value={activePersona.id}
-                  onChange={(e) => {
-                    const selected = DEMO_PERSONAS.find((p) => p.id === e.target.value);
-                    if (selected) {
-                      if (isSignedIn) {
-                        void signOutUnified();
-                        setSignedInUser(null);
-                      }
-                      handleSelectPersona(selected);
-                    }
-                  }}
-                  aria-label="Switch preview account"
-                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[180px] sm:max-w-none"
-                >
-                  {DEMO_PERSONAS.map((persona) => (
-                    <option key={persona.id} value={persona.id}>
-                      View as: {persona.label}
-                    </option>
-                  ))}
-                </select>
+              {!isSignedIn ? (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <label htmlFor="client-view-select" className="sr-only">
+                      Switch preview account
+                    </label>
+                    <select
+                      id="client-view-select"
+                      value={activePersona.id}
+                      onChange={(e) => {
+                        const selected = DEMO_PERSONAS.find((p) => p.id === e.target.value);
+                        if (selected) {
+                          handleSelectPersona(selected);
+                        }
+                      }}
+                      aria-label="Switch preview account"
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[180px] sm:max-w-none"
+                    >
+                      {DEMO_PERSONAS.map((persona) => (
+                        <option key={persona.id} value={persona.id}>
+                          Demo: {persona.label}
+                        </option>
+                      ))}
+                    </select>
 
-                <button
-                  type="button"
-                  onClick={handleResetDemo}
-                  title="Restore sample listings and lots"
-                  aria-label="Restore sample listings and lots"
-                  className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                    <button
+                      type="button"
+                      onClick={handleResetDemo}
+                      title="Restore sample listings and lots"
+                      aria-label="Restore sample listings and lots"
+                      className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
 
-              <button
-                type="button"
-                onClick={() => setAuthPortalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>{isSignedIn ? 'Account' : 'Sign In / Register'}</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthPortalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In / Register</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg">
+                    {signedInUser?.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </header>

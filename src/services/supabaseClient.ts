@@ -71,12 +71,41 @@ async function resolveAuthUserFromSupabase(
   } | null = null;
 
   if (supabase) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('profiles')
       .select('full_name, email, organization, city, role, is_authorised, license_number')
       .eq('id', authUser.id)
       .maybeSingle();
+    if (error) {
+      console.warn('Supabase profile read warning:', error.message);
+    }
     profile = data;
+
+    // Auto-heal missing public.profiles row (e.g. if user signed up before trigger or with email verification)
+    if (!profile && authUser.email) {
+      const safeRole: Extract<AppRole, 'seller' | 'buyer'> =
+        meta.role === 'buyer' ? 'buyer' : 'seller';
+      const fallbackRow = {
+        id: authUser.id,
+        full_name:
+          meta.full_name ||
+          (authUser.email ? authUser.email.split('@')[0] : 'EcoTrace Partner'),
+        email: authUser.email,
+        organization: meta.organization || 'EcoTrace Partner',
+        city: meta.city || 'Mumbai, MH',
+        role: safeRole,
+        is_authorised: false,
+        license_number: meta.license_number ?? null,
+      };
+      const { error: insertErr } = await supabase
+        .from('profiles')
+        .upsert(fallbackRow, { onConflict: 'id' });
+      if (insertErr) {
+        console.warn('Supabase profile auto-create warning:', insertErr.message);
+      } else {
+        profile = fallbackRow;
+      }
+    }
   }
 
   const role = normalizeRole(profile?.role ?? meta.role, fallbackRole);
