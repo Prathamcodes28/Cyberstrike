@@ -32,6 +32,7 @@ import {
 import {
   getCurrentAuthenticatedUser,
   hydratePlatformStateFromSupabase,
+  isSupabaseConfigured,
   signOutUnified,
   subscribeSupabaseAuthChanges,
   type UnifiedAuthUser,
@@ -227,9 +228,20 @@ export default function App() {
       }
     })();
 
-    const unsubscribe = subscribeSupabaseAuthChanges(() => {
-      setSignedInUser(null);
-    });
+    const unsubscribe = subscribeSupabaseAuthChanges(
+      () => {
+        setSignedInUser(null);
+      },
+      (user) => {
+        const nextPersona = buildPersonaForUser(user);
+        setSignedInUser(user);
+        setActivePersona(nextPersona);
+        setActiveSection(nextPersona.recommendedSection);
+        void hydratePlatformStateFromSupabase(createInitialPlatformState()).then((hydrated) => {
+          setPlatformState(hydrated);
+        });
+      }
+    );
 
     return () => {
       cancelled = true;
@@ -615,8 +627,19 @@ export default function App() {
 
         <div className="p-5 border-t border-slate-800 space-y-3">
           <div className="rounded-lg bg-slate-800/70 p-3 text-xs space-y-1">
-            <div className="text-slate-400">
-              {isSignedIn ? 'Account' : 'Preview Profile'} · {activePersona.shortLabel}
+            <div className="flex items-center justify-between gap-2 text-slate-400">
+              <span>
+                {isSignedIn ? 'Account' : 'Preview Profile'} · {activePersona.shortLabel}
+              </span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded ${
+                  isSignedIn && isSupabaseConfigured
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {isSignedIn && isSupabaseConfigured ? 'Live DB' : 'Preview'}
+              </span>
             </div>
             <div className="font-semibold text-white truncate">{activePersona.actorName}</div>
             <div className="text-slate-300 truncate">{activePersona.organization}</div>

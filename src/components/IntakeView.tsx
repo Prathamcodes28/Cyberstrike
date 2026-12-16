@@ -135,14 +135,40 @@ export function IntakeView({
   const handleFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPhotoUrl(reader.result);
+      if (typeof reader.result !== 'string') return;
+      const rawDataUrl = reader.result;
+      const applyPhoto = (finalUrl: string) => {
+        setPhotoUrl(finalUrl);
         setViewerMode('photo');
         setSelectedPresetHint(file.name);
         setAiConfidence(undefined);
         setGeminiInsight(null);
         setGeminiError(null);
+      };
+
+      // Resize large camera photos so serverless requests stay well under Vercel's 4.5MB limit.
+      if (rawDataUrl.length <= 1_400_000) {
+        applyPhoto(rawDataUrl);
+        return;
       }
+
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1280;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          applyPhoto(rawDataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        applyPhoto(canvas.toDataURL('image/jpeg', 0.84));
+      };
+      img.onerror = () => applyPhoto(rawDataUrl);
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };

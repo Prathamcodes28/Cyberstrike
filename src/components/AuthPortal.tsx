@@ -492,9 +492,20 @@ export function AuthPortal({
               </form>
             )}
 
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-center gap-2 text-[11px] text-slate-500">
-              <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>Encrypted authentication · Verified CPCB chain-of-custody</span>
+            <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>Encrypted authentication · Verified CPCB chain-of-custody</span>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0 ${
+                  isSupabaseConfigured
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                }`}
+              >
+                {isSupabaseConfigured ? 'Supabase Live' : 'Local Demo Auth'}
+              </span>
             </div>
           </div>
         </div>

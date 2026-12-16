@@ -28,6 +28,7 @@ import {
   persistDeviceRecordSupabase,
   persistDevicesBatchSupabase,
   persistLotRecordSupabase,
+  updateBuyerProfileAuthorisationSupabase,
 } from './supabaseClient';
 
 export const MIN_UNITS_PER_LOT = 20;
@@ -1527,6 +1528,7 @@ export async function updateRecyclerVerification(
   );
 
   void adminActorName;
+  void updateBuyerProfileAuthorisationSupabase(recyclerId, status === 'AUTHORISED');
 
   return {
     ...state,

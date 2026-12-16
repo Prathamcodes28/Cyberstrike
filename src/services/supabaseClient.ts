@@ -12,13 +12,19 @@ import type {
   HandoverCertificate,
   LotStatus,
   PriceBenchmark,
+  RecyclerFacility,
 } from '../types/ewaste';
 
 const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseAnonKey = (
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   import.meta.env.VITE_SUPABASE_ANON_KEY
 ) as string | undefined;
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
 
 export const normalizedSupabaseUrl = rawSupabaseUrl
   ? rawSupabaseUrl.trim().replace(/\/rest\/v1\/?$/, '')
@@ -102,14 +108,19 @@ export async function getCurrentAuthenticatedUser(): Promise<UnifiedAuthUser | n
 }
 
 export function subscribeSupabaseAuthChanges(
-  onSignedOut: () => void
+  onSignedOut: () => void,
+  onSignedIn?: (user: UnifiedAuthUser) => void
 ): () => void {
   if (!supabase) return () => {};
   const {
     data: { subscription },
-  } = supabase.auth.onAuthStateChange((event) => {
+  } = supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT') {
       onSignedOut();
+    } else if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && session?.user && onSignedIn) {
+      void resolveAuthUserFromSupabase(session.user).then((resolved) => {
+        onSignedIn(resolved);
+      });
     }
   });
   return () => subscription.unsubscribe();
@@ -335,6 +346,7 @@ export async function persistLotRecordSupabase(lot: CollectionLot): Promise<void
     deduction_proof_url: lot.deduction_proof_url ?? null,
     offer_status: lot.offer_status ?? 'INDICATIVE_ONLY',
     status: lot.status,
+    ...(isUuid(lot.recycler_id) ? { buyer_id: lot.recycler_id } : {}),
     handover_otp: lot.handover_otp ?? null,
     otp_expires_at: lot.otp_expires_at ?? null,
     handover_completed_at: lot.handover_completed_at ?? null,
@@ -374,6 +386,20 @@ export async function persistCertificateSupabase(cert: HandoverCertificate): Pro
   }
 }
 
+export async function updateBuyerProfileAuthorisationSupabase(
+  profileId: string,
+  isAuthorised: boolean
+): Promise<void> {
+  if (!supabase || !isUuid(profileId) || !(await hasAuthenticatedSession())) return;
+  const { error } = await supabase
+    .from('profiles')
+    .update({ is_authorised: isAuthorised })
+    .eq('id', profileId);
+  if (error) {
+    console.warn('Supabase profiles verification update warning:', error.message);
+  }
+}
+
 function mergeByKey<T>(
   remote: T[],
   local: T[],
@@ -398,7 +424,7 @@ export async function hydratePlatformStateFromSupabase(
   if (!supabase) return baseState;
 
   const isAuthed = await hasAuthenticatedSession();
-  const [benchmarksRes, lotsRes, itemsRes, certsRes] = await Promise.all([
+  const [benchmarksRes, lotsRes, itemsRes, certsRes, buyerProfilesRes] = await Promise.all([
     supabase.from('price_benchmarks').select('*'),
     isAuthed
       ? supabase.from('collection_lots').select('*').order('created_at', { ascending: false })
@@ -408,6 +434,12 @@ export async function hydratePlatformStateFromSupabase(
       : Promise.resolve({ data: null, error: null }),
     isAuthed
       ? supabase.from('handover_certificates').select('*').order('issued_at', { ascending: false })
+      : Promise.resolve({ data: null, error: null }),
+    isAuthed
+      ? supabase
+          .from('profiles')
+          .select('id, full_name, email, organization, city, role, is_authorised, license_number')
+          .eq('role', 'buyer')
       : Promise.resolve({ data: null, error: null }),
   ]);
 
@@ -606,11 +638,32 @@ export async function hydratePlatformStateFromSupabase(
     );
   }
 
+  let nextRecyclers = baseState.recyclers;
+  if (!buyerProfilesRes.error && buyerProfilesRes.data && buyerProfilesRes.data.length > 0) {
+    const remoteRecyclers: RecyclerFacility[] = buyerProfilesRes.data.map((row) => ({
+      id: String(row.id),
+      name: String(row.organization || row.full_name || 'Registered Recycler'),
+      city: String(row.city || 'Mumbai, MH'),
+      state: 'India',
+      address: String(row.city || 'Mumbai, MH'),
+      verification_status: row.is_authorised ? 'AUTHORISED' : 'PENDING_REVIEW',
+      is_authorised: Boolean(row.is_authorised),
+      license_number: row.license_number ? String(row.license_number) : 'PENDING-VERIFICATION',
+      issuing_authority: 'CPCB',
+      license_valid_until: row.is_authorised ? '2028-12-31' : 'Pending',
+      supported_categories: ['IT_TELECOM', 'SMALL_EQUIPMENT', 'CONSUMER_APPLIANCES'],
+      capacity_tpa: 1500,
+      contact_email: String(row.email || ''),
+    }));
+    nextRecyclers = mergeByKey(remoteRecyclers, baseState.recyclers, (r) => r.id);
+  }
+
   return {
     ...baseState,
     priceBenchmarks: nextPriceBenchmarks,
     devices: nextDevices,
     lots: nextLots,
     certificates: nextCertificates,
+    recyclers: nextRecyclers,
   };
 }
