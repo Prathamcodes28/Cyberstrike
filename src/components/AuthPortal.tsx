@@ -164,7 +164,7 @@ export function AuthPortal({
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-center items-center p-4 sm:p-6">
-      <div className="w-full max-w-md space-y-4">
+      <div className="w-full max-w-xl space-y-4">
         {onClose && (
           <button
             type="button"
@@ -178,7 +178,7 @@ export function AuthPortal({
 
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
           {/* Header */}
-          <div className="bg-[#0F172A] text-white px-6 py-5 flex items-center justify-between gap-3">
+          <div className="bg-[#0F172A] text-white px-5 py-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-emerald-600 flex items-center justify-center shrink-0">
                 <Recycle className="h-5 w-5 text-white" />
