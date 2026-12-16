@@ -422,8 +422,22 @@ export function LotsPriceDiscoveryView({
             {!activeLot ? (
               <p className="text-sm text-slate-500">Select an available bulk lot to view quotes.</p>
             ) : lotOffers.length === 0 ? (
-              <div className="p-6 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center text-xs text-slate-500">
-                No quotes submitted yet for {activeLot.lot_code}. Verified recyclers can submit a binding offer in Handover &amp; Invoices.
+              <div className="p-6 rounded-lg bg-slate-50 border border-dashed border-slate-200 text-center space-y-2.5 text-xs text-slate-500">
+                <p>
+                  No quotes submitted yet for {activeLot.lot_code}.
+                  {persona.role === 'buyer'
+                    ? ' Verified recyclers can place a binding quote in the Bidding Desk.'
+                    : ' Verified recyclers can submit a binding offer in Pickups & Invoices.'}
+                </p>
+                {persona.role === 'buyer' && activeLot.status === 'OPEN' && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('handover')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
+                  >
+                    Place Quote on {activeLot.lot_code}
+                  </button>
+                )}
               </div>
             ) : (
               lotOffers.map((offer) => {
@@ -475,7 +489,7 @@ export function LotsPriceDiscoveryView({
                         </span>
                       ) : offer.status === 'REJECTED' ? (
                         <span className="text-xs font-medium text-slate-400">Superseded</span>
-                      ) : (
+                      ) : persona.role === 'admin' ? (
                         <button
                           onClick={() => onAcceptOffer(offer.id)}
                           disabled={!isAuthorised || activeLot.status !== 'OPEN'}
@@ -484,6 +498,10 @@ export function LotsPriceDiscoveryView({
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Accept Binding Offer
                         </button>
+                      ) : (
+                        <span className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                          Awaiting Operations Approval
+                        </span>
                       )}
                     </div>
                   </div>

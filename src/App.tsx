@@ -95,8 +95,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'handover',
-    label: 'Handover & Invoices',
-    stage: 'Verification & Form-6 PDF',
+    label: 'Pickups & Invoices',
+    stage: 'Offers, Codes & Certificates',
     icon: ArrowRightLeft,
     relevantRoles: ['admin', 'buyer', 'seller'],
   },
@@ -171,6 +171,9 @@ export default function App() {
         contact_email: signedInUser.email,
       };
     }
+    if (activePersona.role === 'seller') {
+      return null;
+    }
     if (activePersona.recyclerId) {
       return (
         platformState.recyclers.find((r) => r.id === activePersona.recyclerId) ?? null
@@ -231,7 +234,12 @@ export default function App() {
         const nextPersona = buildPersonaForUser(user);
         setSignedInUser(user);
         setActivePersona(nextPersona);
-        setActiveSection(nextPersona.recommendedSection);
+        setActiveSection((prev) => {
+          const allowed = NAV_ITEMS.some(
+            (item) => item.id === prev && item.relevantRoles.includes(nextPersona.role)
+          );
+          return allowed ? prev : 'dashboard';
+        });
       }
       const hydrated = await hydratePlatformStateFromSupabase(createInitialPlatformState());
       if (!cancelled) {
@@ -247,7 +255,12 @@ export default function App() {
         const nextPersona = buildPersonaForUser(user);
         setSignedInUser(user);
         setActivePersona(nextPersona);
-        setActiveSection(nextPersona.recommendedSection);
+        setActiveSection((prev) => {
+          const allowed = NAV_ITEMS.some(
+            (item) => item.id === prev && item.relevantRoles.includes(nextPersona.role)
+          );
+          return allowed ? prev : 'dashboard';
+        });
         void hydratePlatformStateFromSupabase(createInitialPlatformState()).then((hydrated) => {
           setPlatformState(hydrated);
         });
@@ -282,7 +295,12 @@ export default function App() {
     const nextPersona = buildPersonaForUser(user);
     setSignedInUser(user);
     setActivePersona(nextPersona);
-    setActiveSection(nextPersona.recommendedSection);
+    setActiveSection((prev) => {
+      const allowed = NAV_ITEMS.some(
+        (item) => item.id === prev && item.relevantRoles.includes(nextPersona.role)
+      );
+      return allowed ? prev : 'dashboard';
+    });
     setAuthPortalOpen(false);
     pushToast('Signed In', message, 'success');
     const hydrated = await hydratePlatformStateFromSupabase(platformState);
@@ -785,6 +803,7 @@ export default function App() {
           {activeSection === 'dashboard' && (
             <DashboardView
               state={platformState}
+              persona={activePersona}
               onOpenAudit={(device: DeviceRecord) => setAuditDeviceId(device.id)}
               onNavigate={setActiveSection}
             />

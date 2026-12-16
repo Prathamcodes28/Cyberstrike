@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type {
+  DemoPersona,
   DeviceCategory,
   DeviceRecord,
   DeviceStatus,
@@ -40,10 +41,12 @@ const CATEGORY_ORDER: DeviceCategory[] = [
 
 export function DashboardView({
   state,
+  persona,
   onOpenAudit,
   onNavigate,
 }: {
   state: EwastePlatformState;
+  persona: DemoPersona;
   onOpenAudit: (device: DeviceRecord) => void;
   onNavigate: (section: NavSectionId) => void;
 }) {
@@ -123,21 +126,142 @@ export function DashboardView({
           </p>
         </div>
         <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => onNavigate('intake')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
-          >
-            <span>Sell E-Waste</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={() => onNavigate('lots')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
-          >
-            <span>View Marketplace</span>
-          </button>
+          {persona.role === 'seller' ? (
+            <>
+              <button
+                onClick={() => onNavigate('intake')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>Sell E-Waste</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => onNavigate('handover')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>My Pickups &amp; Invoices</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => onNavigate('lots')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>
+                  {persona.role === 'admin' ? 'Manage Bulk Lots' : 'Browse Bulk Lots'}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => onNavigate('handover')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>
+                  {persona.role === 'buyer' ? 'Weighbridge & Bidding' : 'Handover Desk'}
+                </span>
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {/* Role-Specific Quick Start Guide */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-3" aria-label="Quick Workflow Guide">
+        {(persona.role === 'seller'
+          ? [
+              {
+                step: '1',
+                title: 'Get Instant Valuation',
+                desc: 'Upload a device photo or specs in Sell E-Waste to lock your estimated payout.',
+                action: () => onNavigate('intake'),
+                cta: 'Go to Sell E-Waste',
+              },
+              {
+                step: '2',
+                title: 'Schedule 2–3 Day Pickup',
+                desc: 'Request doorstep pickup for your listed items and track progress in real time.',
+                action: () => onNavigate('intake'),
+                cta: 'View My Items',
+              },
+              {
+                step: '3',
+                title: 'Approve Offer & Get PDF',
+                desc: 'Review any final inspection offer, share your 4-digit pickup code, and download Form-6 PDF.',
+                action: () => onNavigate('handover'),
+                cta: 'Open Pickups & Invoices',
+              },
+            ]
+          : persona.role === 'buyer'
+          ? [
+              {
+                step: '1',
+                title: 'Check CPCB Verification',
+                desc: 'Ensure your recycling license is approved to unlock bulk lot bidding.',
+                action: () => onNavigate('directory'),
+                cta: 'Check License Status',
+              },
+              {
+                step: '2',
+                title: 'Bid on 20+ Unit Lots',
+                desc: 'Review verified bulk hardware lots and submit a binding INR/kg quote.',
+                action: () => onNavigate('lots'),
+                cta: 'Open Marketplace',
+              },
+              {
+                step: '3',
+                title: 'Weigh & Issue Form-6 PDF',
+                desc: 'Submit post-inspection offer, enter the 4-digit pickup code, and certify recovery.',
+                action: () => onNavigate('handover'),
+                cta: 'Open Weighbridge',
+              },
+            ]
+          : [
+              {
+                step: '1',
+                title: 'Group Pickup Requests',
+                desc: 'Consolidate seller pickup requests (20+ units) into verified bulk lots.',
+                action: () => onNavigate('lots'),
+                cta: 'Open Lot Queue',
+              },
+              {
+                step: '2',
+                title: 'Approve Verified Recyclers',
+                desc: 'Review CPCB/SPCB licenses and accept the best authorised recycler quote.',
+                action: () => onNavigate('directory'),
+                cta: 'Compliance Directory',
+              },
+              {
+                step: '3',
+                title: 'Issue Pickup Codes',
+                desc: 'Generate 4-digit handover OTPs and verify weighbridge Form-6 certificates.',
+                action: () => onNavigate('handover'),
+                cta: 'Open Handover Desk',
+              },
+            ]
+        ).map((item) => (
+          <button
+            key={item.step}
+            type="button"
+            onClick={item.action}
+            className="text-left bg-white border border-slate-200 hover:border-emerald-400 rounded-xl p-4 transition-colors flex flex-col justify-between gap-2.5"
+          >
+            <div className="flex items-start gap-3">
+              <span className="h-6 w-6 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                {item.step}
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900">{item.title}</h2>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{item.desc}</p>
+              </div>
+            </div>
+            <span className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1 pl-9">
+              {item.cta}
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </span>
+          </button>
+        ))}
+      </section>
 
       {/* Section 1: 4 Hero KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-label="Key Metrics">
@@ -150,7 +274,7 @@ export function DashboardView({
             {metrics.totalWeight.toFixed(1)}
             <span className="text-sm font-medium text-slate-500 ml-1">kg</span>
           </p>
-          <p className="text-xs text-slate-500 mt-1">{state.devices.length} tracked passports</p>
+          <p className="text-xs text-slate-500 mt-1">{state.devices.length} device batches</p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -187,7 +311,7 @@ export function DashboardView({
             {metrics.activeLotsCount}
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            {state.offers.filter((o) => o.status === 'PENDING').length} binding quotes open
+            {state.offers.filter((o) => o.status === 'PENDING').length} open buyer quotes
           </p>
         </div>
       </section>

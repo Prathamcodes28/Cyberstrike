@@ -97,6 +97,7 @@ export function IntakeView({
   });
   const [isScanning, setIsScanning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [justListedNotice, setJustListedNotice] = useState(false);
 
   const handleValuationChange = useCallback(
     (next: { condition_grade: ConditionGrade; indicative_price: number }) => {
@@ -234,6 +235,7 @@ export function IntakeView({
         indicative_price: valuation.indicative_price,
         company_cost_inr: geminiInsight?.estimated_company_cost_inr,
       });
+      setJustListedNotice(true);
     } finally {
       setIsSubmitting(false);
     }
@@ -282,6 +284,52 @@ export function IntakeView({
       </div>
 
       <BenchmarkRateStrip benchmarks={priceBenchmarks} activeCategory={category} />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+        <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-center gap-2.5">
+          <span className="h-5 w-5 rounded-full bg-emerald-600 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+            1
+          </span>
+          <span className="text-slate-700 font-medium">
+            Upload a photo &amp; click <strong>Auto-Estimate Value</strong>
+          </span>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-center gap-2.5">
+          <span className="h-5 w-5 rounded-full bg-emerald-600 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+            2
+          </span>
+          <span className="text-slate-700 font-medium">
+            Check your specs &amp; click <strong>List E-Waste</strong>
+          </span>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 flex items-center gap-2.5">
+          <span className="h-5 w-5 rounded-full bg-emerald-600 text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+            3
+          </span>
+          <span className="text-slate-700 font-medium">
+            Click <strong>Request Pickup (2–3d)</strong> on your item below
+          </span>
+        </div>
+      </div>
+
+      {justListedNotice && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span>
+              <strong>Item listed!</strong> Scroll down to <strong>Your Registered E-Waste</strong> and click{' '}
+              <strong>Request Pickup (2–3d)</strong> to schedule collection.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setJustListedNotice(false)}
+            className="text-emerald-700 hover:underline font-semibold shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Seller Intake & Gemini Analysis Workspace */}
       <section className="bg-white border border-slate-200 rounded-xl p-5">

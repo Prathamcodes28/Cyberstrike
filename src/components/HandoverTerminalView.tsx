@@ -113,9 +113,11 @@ export function HandoverTerminalView({
     return state.offers.find((o) => o.id === selectedLot.accepted_offer_id) ?? null;
   }, [state.offers, selectedLot]);
 
+  const isSeller = persona.role === 'seller';
+  const isBuyer = persona.role === 'buyer';
   const openLots = state.lots.filter((l) => l.status === 'OPEN');
   const isUnverifiedBuyer =
-    persona.role === 'buyer' &&
+    isBuyer &&
     activeRecycler &&
     activeRecycler.verification_status !== 'AUTHORISED';
 
@@ -169,13 +171,21 @@ export function HandoverTerminalView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Handover Verification &amp; Invoices
+            {isSeller
+              ? 'My Offers, Pickup Codes & Certificates'
+              : isBuyer
+              ? 'Weighbridge Handover & Bidding'
+              : 'Handover Verification & Invoices'}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            4-digit pickup verification · Certified weighbridge check · Downloadable Form-6 PDF invoices
+            {isSeller
+              ? 'Review final offers, share your 4-digit pickup code at collection, and download CPCB certificates'
+              : isBuyer
+              ? 'Submit quotes on open bulk lots, verify 4-digit pickup codes, and record weighbridge weights'
+              : '4-digit pickup verification · Certified weighbridge check · Downloadable Form-6 PDF invoices'}
           </p>
         </div>
-        {activeRecycler && (
+        {isBuyer && activeRecycler && (
           <div className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-lg px-3.5 py-2">
             <span className="text-xs font-semibold text-slate-800">{activeRecycler.name}</span>
             <VerificationBadge status={activeRecycler.verification_status} />
@@ -306,61 +316,93 @@ export function HandoverTerminalView({
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">Buyer Invoice Total</span>
+                <span className="text-slate-500">
+                  {isSeller ? 'Final Settlement Value' : 'Buyer Invoice Total'}
+                </span>
                 <span className="font-mono font-bold text-emerald-700 tabular-nums">
-                  {formatINR(acceptedOffer?.total_offer_inr ?? selectedLot.buyer_lot_price)}
+                  {formatINR(
+                    isSeller
+                      ? selectedLot.confirmed_price ?? selectedLot.indicative_price ?? 0
+                      : acceptedOffer?.total_offer_inr ?? selectedLot.buyer_lot_price
+                  )}
                 </span>
               </div>
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Pickup, Sorting &amp; Quality Handling</span>
-                <span className="font-mono tabular-nums">
-                  +{formatINR(selectedLot.company_cost_inr)}
-                </span>
-              </div>
+              {!isSeller && (
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>Pickup, Sorting &amp; Quality Handling</span>
+                  <span className="font-mono tabular-nums">
+                    +{formatINR(selectedLot.company_cost_inr)}
+                  </span>
+                </div>
+              )}
             </div>
 
             {selectedLot.status === 'OPEN' && (
-              <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3">
-                <span>Accept a binding Buyer offer in Lots &amp; Marketplace first.</span>
-                <button
-                  onClick={() => onNavigate('lots')}
-                  className="px-3 py-1.5 font-semibold text-amber-950 bg-white border border-amber-300 rounded-md hover:bg-amber-100 shrink-0"
-                >
-                  Buyer Marketplace
-                </button>
-              </div>
+              isSeller ? (
+                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700">
+                  This lot is currently open for verified recycler quotes. Once an authorised buyer is assigned, your 4-digit pickup code will appear here.
+                </div>
+              ) : (
+                <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-3">
+                  <span>Accept a binding Buyer offer in Bulk Marketplace first.</span>
+                  <button
+                    onClick={() => onNavigate('lots')}
+                    className="px-3 py-1.5 font-semibold text-amber-950 bg-white border border-amber-300 rounded-md hover:bg-amber-100 shrink-0"
+                  >
+                    Bulk Marketplace
+                  </button>
+                </div>
+              )
             )}
 
             {(selectedLot.status === 'OFFER_ACCEPTED' ||
               selectedLot.status === 'HANDOVER_PENDING') && (
-              <div className="space-y-3">
-                {selectedLot.handover_otp && (
-                  <div className="p-4 rounded-xl bg-[#0F172A] text-white space-y-2 text-center">
-                    <div className="flex items-center justify-between text-xs text-slate-300">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
-                        <KeyRound className="h-3.5 w-3.5" />
-                        Pickup Verification Code (4-Digit OTP)
-                      </span>
-                      <span className="font-mono tabular-nums text-amber-300">
-                        {formatTimer(selectedLot.otp_expires_at, nowMs)}
-                      </span>
-                    </div>
-                    <div className="font-mono text-4xl font-bold tracking-[0.55em] py-1 pl-4">
-                      {selectedLot.handover_otp.split('').join(' ')}
-                    </div>
+              isBuyer ? (
+                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                  <div className="font-semibold text-slate-900">
+                    {selectedLot.status === 'HANDOVER_PENDING'
+                      ? 'Pickup Code Issued — Ready for Weighbridge Verification'
+                      : 'Awaiting Pickup Code from Operations / Seller'}
                   </div>
-                )}
+                  <p className="text-slate-500">
+                    {selectedLot.status === 'HANDOVER_PENDING'
+                      ? 'Ask the Seller or Operations Hub for the 4-digit verification code and enter it on the right with the weighed mass.'
+                      : 'Once the dispatch team generates the 4-digit verification code, enter it on the right.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {selectedLot.handover_otp && (
+                    <div className="p-4 rounded-xl bg-[#0F172A] text-white space-y-2 text-center">
+                      <div className="flex items-center justify-between text-xs text-slate-300">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+                          <KeyRound className="h-3.5 w-3.5" />
+                          Pickup Verification Code (4-Digit OTP)
+                        </span>
+                        <span className="font-mono tabular-nums text-amber-300">
+                          {formatTimer(selectedLot.otp_expires_at, nowMs)}
+                        </span>
+                      </div>
+                      <div className="font-mono text-4xl font-bold tracking-[0.55em] py-1 pl-4">
+                        {selectedLot.handover_otp.split('').join(' ')}
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Share this code with the authorised recycler driver at pickup.
+                      </p>
+                    </div>
+                  )}
 
-                <button
-                  onClick={() => onInitiateHandover(selectedLot.id)}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors"
-                >
-                  <KeyRound className="h-4 w-4" />
-                  <span>
-                    {selectedLot.handover_otp ? 'Generate New Pickup Code' : 'Generate Pickup Code'}
-                  </span>
-                </button>
-              </div>
+                  <button
+                    onClick={() => onInitiateHandover(selectedLot.id)}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 transition-colors"
+                  >
+                    <KeyRound className="h-4 w-4" />
+                    <span>
+                      {selectedLot.handover_otp ? 'Generate New Pickup Code' : 'Generate Pickup Code'}
+                    </span>
+                  </button>
+                </div>
+              )
             )}
 
             {(selectedLot.status === 'HANDED_OVER' || selectedLot.status === 'RECYCLED') && (
@@ -397,8 +439,45 @@ export function HandoverTerminalView({
             )}
           </section>
 
-          {/* RIGHT: Buyer Weighbridge + Bidding */}
+          {/* RIGHT: Seller Batch Contents OR Buyer/Admin Weighbridge + Bidding */}
           <section className="lg:col-span-6 space-y-5">
+            {isSeller ? (
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-slate-900">
+                    Devices in This Collection Batch ({lotDevices.length})
+                  </h2>
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                </div>
+                {lotDevices.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    No individual devices linked to this batch yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {lotDevices.map((dev) => (
+                      <div key={dev.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-mono font-semibold text-slate-500">
+                            {dev.tracking_code} · {dev.unit_count} unit(s)
+                          </div>
+                          <div className="font-medium text-slate-900 truncate">{dev.name}</div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono font-bold text-slate-800 tabular-nums">
+                            {(dev.actual_weight_kg ?? dev.estimated_weight_kg).toFixed(1)} kg
+                          </div>
+                          <div className="text-[11px] text-emerald-700 font-mono">
+                            {formatINR(dev.confirmed_price ?? dev.indicative_price ?? 0)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+            <>
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-slate-900">
@@ -484,7 +563,7 @@ export function HandoverTerminalView({
               </form>
             </div>
 
-            {openLots.length > 0 && (
+            {isBuyer && openLots.length > 0 && (
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                 <h2 className="text-sm font-bold text-slate-900">
                   Submit a Quote for Open Bulk Lots
@@ -558,6 +637,8 @@ export function HandoverTerminalView({
                   );
                 })}
               </div>
+            )}
+            </>
             )}
           </section>
         </div>

@@ -112,8 +112,10 @@ export function DualOfferHandoverPanel({
 
   const previewConfirmedPrice = previewCalc.indicative_price;
   const requiresDeductionProof = previewConfirmedPrice < indicativePrice;
+  const isBuyer = persona.role === 'buyer';
   const isRecyclerAuthorised = Boolean(activeRecycler && activeRecycler.is_authorised === true);
-  const canSubmitOffer = isRecyclerAuthorised && persona.role !== 'seller';
+  const canSubmitOffer = isBuyer && isRecyclerAuthorised;
+  const canAcceptOffer = persona.role === 'seller' || persona.role === 'admin';
 
   const handleProofUpload = (file: File) => {
     const reader = new FileReader();
@@ -184,7 +186,8 @@ export function DualOfferHandoverPanel({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* BUYER / INSPECTION VIEW */}
+        {/* BUYER / INSPECTION VIEW (Only visible to Buyer or Operations) */}
+        {persona.role !== 'seller' && (
         <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">
@@ -356,22 +359,33 @@ export function DualOfferHandoverPanel({
             </button>
           </form>
         </div>
+        )}
 
         {/* ADMIN / SELLER COMPARISON VIEW */}
-        <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+        <div
+          className={`${
+            persona.role === 'seller' ? 'lg:col-span-12' : 'lg:col-span-6'
+          } rounded-xl border border-slate-200 bg-white p-4 space-y-4`}
+        >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">
-              Price Comparison · Original Estimate vs. Confirmed Offer
+              {persona.role === 'seller'
+                ? 'Your Estimate vs. Recycler Final Offer'
+                : 'Price Comparison · Original Estimate vs. Confirmed Offer'}
             </h3>
             <span className="text-xs font-medium text-slate-500">
               {GRADE_LABELS[lot.condition_grade ?? 'GRADE_A']}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div
+            className={`grid grid-cols-1 ${
+              persona.role === 'seller' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+            } gap-3`}
+          >
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
               <span className="text-[11px] font-semibold text-slate-500">
-                Seller Indicative
+                {persona.role === 'seller' ? 'Your Initial Estimate' : 'Seller Indicative'}
               </span>
               <div className="text-lg font-mono font-bold text-slate-900 tabular-nums">
                 {formatINR(indicativePrice)}
@@ -391,31 +405,33 @@ export function DualOfferHandoverPanel({
               }`}
             >
               <span className="text-[11px] font-semibold text-slate-500">
-                Confirmed Price
+                {persona.role === 'seller' ? 'Final Verified Offer' : 'Confirmed Price'}
               </span>
               <div className="text-lg font-mono font-bold text-emerald-700 tabular-nums">
                 {lot.confirmed_price !== null && lot.confirmed_price !== undefined
                   ? formatINR(lot.confirmed_price)
-                  : 'Pending'}
+                  : 'Pending Inspection'}
               </div>
               <div className="text-[10px] font-mono text-slate-600 tabular-nums">
                 {lot.verified_quantity !== null && lot.verified_quantity !== undefined
-                  ? `Scale ${lot.verified_quantity.toFixed(1)} kg`
-                  : 'Awaiting QC'}
+                  ? `Verified ${lot.verified_quantity.toFixed(1)} kg`
+                  : 'Awaiting weighbridge check'}
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-slate-900 text-white p-3 space-y-1">
-              <span className="text-[11px] font-semibold text-slate-300">
-                Buyer Invoice Total
-              </span>
-              <div className="text-lg font-mono font-bold text-emerald-400 tabular-nums">
-                {formatINR(lot.buyer_lot_price)}
+            {persona.role !== 'seller' && (
+              <div className="rounded-lg border border-slate-200 bg-slate-900 text-white p-3 space-y-1">
+                <span className="text-[11px] font-semibold text-slate-300">
+                  Buyer Invoice Total
+                </span>
+                <div className="text-lg font-mono font-bold text-emerald-400 tabular-nums">
+                  {formatINR(lot.buyer_lot_price)}
+                </div>
+                <div className="text-[11px] text-slate-400 tabular-nums">
+                  +{formatINR(lot.company_cost_inr)} Handling &amp; QC
+                </div>
               </div>
-              <div className="text-[11px] text-slate-400 tabular-nums">
-                +{formatINR(lot.company_cost_inr)} Handling &amp; QC
-              </div>
-            </div>
+            )}
           </div>
 
           {lot.confirmed_price !== null &&
@@ -425,7 +441,8 @@ export function DualOfferHandoverPanel({
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-amber-900">
-                    Deduction: {DEDUCTION_REASON_LABELS[lot.deduction_reason ?? 'WEIGHT_DISCREPANCY']}
+                    Price Adjustment Reason:{' '}
+                    {DEDUCTION_REASON_LABELS[lot.deduction_reason ?? 'WEIGHT_DISCREPANCY']}
                   </span>
                   <span className="font-mono font-bold text-amber-800 tabular-nums">
                     {formatINR(confirmedDelta)}
@@ -439,7 +456,7 @@ export function DualOfferHandoverPanel({
                       className="h-14 w-20 object-cover rounded border border-amber-200 bg-white"
                     />
                     <span className="text-[11px] text-amber-900">
-                      Inspection photo evidence attached.
+                      Photo proof provided by the verifying recycler.
                     </span>
                   </div>
                 )}
@@ -449,25 +466,34 @@ export function DualOfferHandoverPanel({
           {lot.offer_status === 'CONFIRMED_ACCEPTED' ? (
             <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center gap-2 text-xs font-semibold text-emerald-900">
               <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>Confirmed Offer Accepted · Original estimate preserved for reference</span>
+              <span>Final Offer Approved · Original estimate preserved for reference</span>
             </div>
+          ) : canAcceptOffer ? (
+            lot.confirmed_price !== null &&
+            lot.confirmed_price !== undefined &&
+            lot.offer_status === 'CONFIRMED_PENDING_APPROVAL' ? (
+              <button
+                type="button"
+                disabled={accepting}
+                onClick={handleCollectorAccept}
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>
+                  {accepting ? 'Approving...' : 'Approve Final Offer'}
+                </span>
+              </button>
+            ) : (
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                Waiting for an authorised recycler to complete inspection and submit a final offer.
+              </div>
+            )
           ) : (
-            <button
-              type="button"
-              disabled={
-                accepting ||
-                lot.confirmed_price === null ||
-                lot.confirmed_price === undefined ||
-                lot.offer_status !== 'CONFIRMED_PENDING_APPROVAL'
-              }
-              onClick={handleCollectorAccept}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition-colors"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>
-                {accepting ? 'Approving...' : 'Accept Confirmed Offer'}
-              </span>
-            </button>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              {lot.offer_status === 'CONFIRMED_PENDING_APPROVAL'
+                ? 'Confirmed offer submitted — awaiting seller/operations approval.'
+                : 'Submit your verified scale weight and grade on the left to post a final offer.'}
+            </div>
           )}
         </div>
       </div>
